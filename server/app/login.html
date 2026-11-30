@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>Sign in · Claude Usage</title>
+<script>try{var t=localStorage.getItem('cum.theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+<link rel="stylesheet" href="/app/app.css">
+<style>
+  .login-wrap { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
+  .login { width: 100%; max-width: 380px; }
+  .login .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+  .login .mark { width: 34px; height: 34px; border-radius: 9px; background: var(--accent-soft); color: var(--accent-text);
+                 display: grid; place-items: center; flex: none; }
+  .login .mark svg { width: 20px; height: 20px; }
+  .login .brand b { font-size: 16px; display: block; line-height: 1.2; }
+  .login .brand span { font-size: 13px; color: var(--muted); }
+  .login .card { padding: 24px 22px; }
+  .login h1 { font-size: 20px; margin: 0 0 4px; }
+  .login p.lead2 { margin: 0 0 18px; font-size: 13.5px; color: var(--text-2); }
+  .field { display: grid; gap: 6px; margin-bottom: 14px; }
+  .field label { font-size: 13px; font-weight: 600; color: var(--text-2); }
+  .field input { width: 100%; height: 40px; font-size: 15px; }
+  .pw { position: relative; }
+  .pw input { padding-right: 64px; }
+  .pw button { position: absolute; right: 6px; top: 6px; height: 28px; font-size: 12.5px; padding: 0 9px; }
+  .check { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--text-2); margin: 2px 0 18px; cursor: pointer; }
+  .check input { width: 16px; height: 16px; margin: 0; }
+  .login .btn.primary { width: 100%; height: 42px; font-size: 15px; }
+  .login .err { min-height: 20px; margin: 10px 0 0; font-size: 13.5px; }
+  .login footer { font-size: 12.5px; color: var(--muted); margin-top: 16px; line-height: 1.5; }
+  input:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+</style>
+</head>
+<body>
+<div class="login-wrap">
+  <main class="login">
+    <div class="brand">
+      <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+      <div><b>Claude usage</b><span>monitor</span></div>
+    </div>
+    <div class="card">
+      <h1>Admin sign-in</h1>
+      <p class="lead2">Every laptop, account and model, in one place.</p>
+      <form id="f" novalidate>
+        <div class="field"><label for="u">User name</label>
+          <input id="u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
+        <div class="field"><label for="p">Password</label>
+          <div class="pw"><input id="p" name="password" type="password" autocomplete="current-password" required>
+            <button class="btn" type="button" id="show" aria-controls="p" aria-pressed="false">Show</button></div></div>
+        <label class="check" for="r"><input id="r" name="remember" type="checkbox"> Keep me signed in for 30 days</label>
+        <button class="btn primary" type="submit" id="go">Sign in</button>
+        <p class="err" id="err" role="alert"></p>
+      </form>
+    </div>
+    <footer>People using the agent don't sign in here: they open the private link the admin sent them.</footer>
+  </main>
+</div>
+<script src="/app/login.js"></script>
+</body>
+</html>

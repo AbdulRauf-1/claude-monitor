@@ -1,0 +1,29 @@
+# /etc/caddy/Caddyfile - the Claude usage monitor behind HTTPS (placeholders: change the domain and paths)
+monitor.example.com {
+	encode gzip
+
+	# agents send batches of up to 500 messages
+	request_body {
+		max_size 16MB
+	}
+
+	# Optional: the agent package for download, behind a download-only login.
+	# Make a hash with:  caddy hash-password
+	handle_path /downloads/* {
+		basic_auth {
+			agent <bcrypt hash of the download password>
+		}
+		root * /var/www/claude-usage-downloads
+		file_server
+	}
+
+	# Everything else goes to the app: it has its own sign-in page (/login)
+	# and checks the agents' token itself.
+	handle {
+		reverse_proxy 127.0.0.1:8787
+	}
+
+	log {
+		output file /var/log/caddy/claude-usage-monitor.log
+	}
+}

@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weekly Limit</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f7f7f5; --surface: #ffffff; --surface-2: #f2f2ef;
+    --text: #141413; --text-2: #52514e; --muted: #8a8984;
+    --line: #e6e5df; --line-strong: #cfcec6; --track: #ecebe6;
+    --accent: #2a6fd6; --accent-soft: #e8f0fc;
+    --good: #1a7f37; --good-soft: #e6f4ea;
+    --warn: #9a6700; --warn-soft: #fff4d6; --warn-line: #d9a400;
+    --bad: #c4321f; --bad-soft: #fde9e6;
+    --other: #b4b2a9;
+    --d1: #2a6fd6; --d2: #e0682e; --d3: #18a06f; --d4: #c99100; --d5: #d0548a; --d6: #7d5bd0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --page: #0f0f0e; --surface: #1a1a19; --surface-2: #222220;
+      --text: #f4f4f2; --text-2: #c3c2b9; --muted: #8a8984;
+      --line: #2c2c2a; --line-strong: #3d3d3a; --track: #2a2a28;
+      --accent: #5b95eb; --accent-soft: #1d2a3d;
+      --good: #4cc26c; --good-soft: #17301f;
+      --warn: #e2b23f; --warn-soft: #33290f; --warn-line: #e2b23f;
+      --bad: #f0705d; --bad-soft: #3a1c18;
+      --other: #6b6a64;
+      --d1: #5b95eb; --d2: #ec7f48; --d3: #2fbf88; --d4: #d9a92a; --d5: #e271a3; --d6: #9b7ee6;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 22px 16px 64px; }
+  .num { font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); }
+  .top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .top h1 { font-size: 20px; margin: 0; font-weight: 650; }
+  .top .spacer { flex: 1; }
+  .top a { color: var(--accent); text-decoration: none; font-size: 14px; }
+  .meta { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 18px 0 14px; }
+  .tabs button { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 99px; cursor: pointer;
+                 border: 1px solid var(--line-strong); background: var(--surface); color: var(--text-2); }
+  .tabs button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; margin-top: 14px; }
+  .card h2 { font-size: 16px; margin: 0 0 12px; font-weight: 650; }
+  .hero { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 28px; align-items: center; }
+  .verdict { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 99px; font-size: 14px; font-weight: 600; }
+  .verdict.good { background: var(--good-soft); color: var(--good); }
+  .verdict.warn { background: var(--warn-soft); color: var(--warn); }
+  .verdict.bad { background: var(--bad-soft); color: var(--bad); }
+  .verdict.idle { background: var(--surface-2); color: var(--text-2); }
+  .say { font-size: 18px; margin: 12px 0 4px; line-height: 1.4; }
+  .small { font-size: 13.5px; color: var(--text-2); margin: 0; }
+  .note { font-size: 13px; color: var(--warn); margin: 6px 0 0; }
+  form.update { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+  form.update label { font-size: 13px; color: var(--text-2); display: flex; align-items: center; gap: 8px; }
+  input { font: inherit; font-size: 15px; height: 38px; padding: 0 10px; border-radius: 8px;
+          border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); }
+  input[type="number"] { width: 84px; }
+  .btn { font: inherit; font-size: 14px; height: 38px; padding: 0 16px; border-radius: 8px; cursor: pointer;
+         border: 1px solid var(--accent); background: var(--accent); color: #fff; font-weight: 600; }
+  .btn:disabled { opacity: .6; cursor: default; }
+  .err { color: var(--bad); font-size: 13px; width: 100%; }
+  .ok-msg { color: var(--good); font-size: 13px; }
+  .five { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 13.5px; color: var(--text-2); }
+  .five .mini { flex: 0 0 120px; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
+  .five .mini span { display: block; height: 100%; background: var(--accent); }
+  .who-bar { display: flex; height: 30px; border-radius: 8px; overflow: hidden; background: var(--track); }
+  .who-bar span { display: block; height: 100%; }
+  .who-bar span + span { box-shadow: inset 2px 0 0 var(--surface); }
+  .who-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 16px; margin-top: 14px; }
+  .who-item { display: flex; align-items: center; gap: 8px; font-size: 14.5px; min-width: 0; }
+  .who-item .sw { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+  .who-item .lab { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .who-item b { margin-left: auto; font-weight: 650; }
+  .steps { margin: 10px 0 0; padding-left: 20px; font-size: 14px; color: var(--text-2); }
+  .steps li { margin: 3px 0; }
+  .banner { padding: 10px 14px; border-radius: 10px; background: var(--bad-soft); color: var(--bad); margin-top: 14px; font-size: 14px; display: flex; gap: 10px; align-items: center; }
+  .banner .spacer { flex: 1; }
+  .banner button { font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 6px; border: 1px solid currentColor; background: none; color: inherit; cursor: pointer; }
+  svg text { font: 12px system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--muted); }
+  .skel { background: var(--surface-2); border-radius: 14px; margin-top: 14px; }
+  .footnote { font-size: 12.5px; color: var(--muted); margin: 12px 0 0; }
+  .picker { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 18px 0 4px; font-size: 14px; color: var(--text-2); }
+  select { font: inherit; font-size: 14px; height: 36px; padding: 0 10px; border-radius: 8px;
+           border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); max-width: 100%; }
+  .acct-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  .acct-title h2 { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
+  .chip { font-size: 12px; padding: 2px 9px; border-radius: 99px; background: var(--surface-2); color: var(--text-2); white-space: nowrap; }
+  .chip.now { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .linkbtn { font: inherit; font-size: 13px; background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; }
+  .acc { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 99px; font-size: 13px; font-weight: 600; }
+  .acc.exact { background: var(--good-soft); color: var(--good); }
+  .acc.rough { background: var(--warn-soft); color: var(--warn); }
+  .acc.none { background: var(--surface-2); color: var(--text-2); }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 14px 0 0; }
+  .fact { background: var(--surface-2); border-radius: 10px; padding: 10px 12px; }
+  .fact .k { font-size: 12.5px; color: var(--text-2); }
+  .fact .v { font-size: 20px; font-weight: 650; }
+  .solo { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 14px; color: var(--text-2); cursor: pointer; }
+  .solo input { width: 18px; height: 18px; margin: 0; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--text-2); margin: 4px 0 6px; }
+  .legend i { display: inline-block; width: 18px; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: 6px; border-radius: 2px; }
+  .legend i.dash { border-top-style: dashed; border-top-width: 2px; }
+  .section-label { font-size: 13px; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 30px 0 0; }
+  [hidden] { display: none !important; }
+  @media (max-width: 600px) {
+    .hero { grid-template-columns: 1fr; justify-items: center; text-align: center; }
+    form.update { justify-content: center; }
+    .solo { justify-content: center; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <h1>Weekly limit</h1>
+      <div class="meta" id="meta">Loading…</div>
+    </div>
+    <span class="spacer"></span>
+    <a href="/">Detailed dashboard →</a>
+  </div>
+
+  <div class="banner" id="banner" hidden><span id="bannerText"></span><span class="spacer"></span><button id="retry">Try again</button></div>
+  <div class="picker" id="picker" hidden>
+    <label for="me">Your computer</label>
+    <select id="me"></select>
+    <span class="muted" style="font-size:13px">Numbers below are this computer's use.</span>
+  </div>
+  <div id="main"><div class="skel" style="height:300px"></div><div class="skel" style="height:220px"></div></div>
+  <div id="others"></div>
+  <p class="footnote" id="unlinked" hidden></p>
+</div>
+
+<script>
+const cssv = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const STATE = { data: null, me: '', solo: {}, busy: false, showOthers: false };
+try {
+  STATE.me = localStorage.getItem('cum.me') || '';
+  STATE.solo = JSON.parse(localStorage.getItem('cum.solo') || '{}') || {};
+} catch (e) {}
+const save = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+
+// ---------------------------------------------------------------- format
+const r0 = n => Math.round(n);
+const pctTxt = n => n < 1 && n > 0 ? '<1%' : (n < 10 ? (Math.round(n * 10) / 10) : r0(n)) + '%';
+function when(iso) {
+  const d = new Date(iso), now = new Date();
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const tomorrow = new Date(now); tomorrow.setDate(now.getDate() + 1);
+  if (d.toDateString() === now.toDateString()) return 'today ' + time;
+  if (d.toDateString() === tomorrow.toDateString()) return 'tomorrow ' + time;
+  return d.toLocaleDateString([], { weekday: 'long' }) + ' ' + time;
+}
+function until(iso) {
+  const s = (new Date(iso) - Date.now()) / 1000;
+  if (s <= 0) return 'now';
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.round(s % 3600 / 60);
+  const pl = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+  if (d) return pl(d, 'day') + (h ? ' ' + pl(h, 'hour') : '');
+  if (h) return pl(h, 'hour');
+  return pl(m, 'minute');
+}
+function span(ms) {
+  const s = Math.max(ms, 0) / 1000;
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.round(s % 3600 / 60);
+  const pl = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+  if (d) return pl(d, 'day') + (h ? ' ' + pl(h, 'hour') : '');
+  if (h) return pl(h, 'hour');
+  return pl(m, 'minute');
+}
+function ago(iso) {
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 90) return 'just now';
+  if (s < 3600) return r0(s / 60) + ' minutes ago';
+  if (s < 86400) { const h = r0(s / 3600); return h + (h === 1 ? ' hour ago' : ' hours ago'); }
+  const d = r0(s / 86400); return d + (d === 1 ? ' day ago' : ' days ago');
+}
+const acctName = a => a.email || a.name || ('Account ' + a.account_id.slice(0, 8));
+
+// ------------------------------------------------- your share of one account
+// Returns {pct, kind, label, explain}: kind exact | rough | none.
+function yourShare(a, me) {
+  const wk = a.weekly;
+  const live = wk && !wk.expired;
+  const dev = (a.devices || []).find(d => d.device_id === me);
+  const used = dev && (dev.week_msgs > 0);
+  if (!live) return { pct: null, kind: 'none', label: wk ? 'New week: add the %' : 'No % added yet',
+    explain: "Add this account's weekly % (from /usage) to see your share." };
+  if (!used) return { pct: 0, kind: 'exact', label: 'Not used this week', explain: 'This computer has not used this account this week.' };
+  if (STATE.solo[a.account_id]) return { pct: wk.percent, kind: 'exact', label: 'Exact',
+    explain: 'You said only you use this account, so all of it is yours.' };
+  const others = (wk.devices || []).filter(d => d.device_id !== me && d.percent > 0.05);
+  const mine = (wk.devices || []).find(d => d.device_id === me);
+  const p = mine ? mine.percent : 0;
+  if (wk.method === 'estimated') return { pct: p, kind: 'rough', label: 'Rough estimate',
+    explain: 'Worked out from how the % moved while you were and weren\'t using Claude. Other people on this account can make it read a bit high.' };
+  if (wk.method === 'measured') return { pct: p, kind: 'rough', label: 'Upper estimate',
+    explain: 'Your share is at most this. More updates through the day make it closer.' };
+  if (wk.method === 'proportional' && !others.length && (wk.untracked_percent === null || wk.untracked_percent === undefined))
+    return { pct: null, kind: 'none', label: 'Need more updates',
+      explain: 'Other people use this account too. Update the % 2-3 times a day (morning, after lunch, evening) and your share appears.' };
+  return { pct: null, kind: 'none', label: 'Need more updates',
+    explain: 'Only one update so far this week, so your use can\'t be separated from other people\'s yet. Update the % again in a few hours.' };
+}
+
+function accountVerdict(wk) {
+  if (!wk || wk.expired) return null;
+  const p = wk.percent, proj = wk.projected_percent;
+  if (p >= 100) return { cls: 'bad', text: `The account has hit its weekly limit. It resets ${when(wk.resets_at)}.` };
+  if (proj && proj > 100) {
+    const t0 = new Date(wk.window_start).getTime(), t1 = new Date(wk.resets_at).getTime();
+    const out = new Date(t0 + (t1 - t0) * (100 / proj));
+    return { cls: 'bad', text: `At this pace the account runs out ${when(out.toISOString())}, ${span(t1 - out.getTime())} before the reset.` };
+  }
+  if (proj && proj > 85) return { cls: 'warn', text: `At this pace the account ends the week around ${r0(proj)}%.` };
+  return { cls: 'good', text: proj ? `At this pace the account ends the week around ${r0(proj)}%.` : 'The account has plenty left.' };
+}
+
+// ------------------------------------------------------------------- ring
+function ring(share, wk) {
+  const R = 84, C = 2 * Math.PI * R, live = wk && !wk.expired;
+  const acct = live ? Math.min(wk.percent, 100) : 0;
+  const you = share.pct === null ? 0 : Math.min(share.pct, acct);
+  const big = share.pct === null ? (live ? '?' : '?') : pctTxt(share.pct);
+  const seg = (from, len, color) => len <= 0 ? '' : `<circle cx="105" cy="105" r="${R}" fill="none" stroke="${color}" stroke-width="20"
+      stroke-dasharray="${(C * len / 100).toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="${(-C * from / 100).toFixed(1)}" transform="rotate(-90 105 105)"/>`;
+  return `<svg viewBox="0 0 210 210" width="210" height="210" role="img"
+      aria-label="${share.pct === null ? 'Your share not known yet' : 'You used ' + r0(share.pct) + ' percent of the weekly limit'}${live ? ', account total ' + r0(wk.percent) + ' percent' : ''}">
+    <circle cx="105" cy="105" r="${R}" fill="none" stroke="${cssv('--track')}" stroke-width="20"/>
+    ${seg(0, you, cssv('--accent'))}
+    ${seg(you, acct - you, cssv('--other'))}
+    <text x="105" y="102" text-anchor="middle" style="font-size:44px;font-weight:650;fill:var(--text)">${share.kind === 'rough' && share.pct !== null ? '≈' : ''}${big}</text>
+    <text x="105" y="128" text-anchor="middle" style="font-size:13.5px;fill:var(--text-2)">your use</text>
+    <text x="105" y="146" text-anchor="middle" style="font-size:12px;fill:var(--muted)">of the weekly limit</text>
+  </svg>`;
+}
+
+// ------------------------------------------------------------------ chart
+function chart(a, share, me) {
+  const wk = a.weekly;
+  if (!wk || wk.expired || !a.curve.curve.length) return '';
+  const host = document.getElementById('main');
+  const W = Math.max(host.clientWidth - 46, 300), H = 230;
+  const P = { l: 44, r: 16, t: 14, b: 30 };
+  const pw = W - P.l - P.r, ph = H - P.t - P.b;
+  const t0 = new Date(wk.window_start).getTime(), t1 = new Date(wk.resets_at).getTime();
+  const x = t => P.l + (t - t0) / (t1 - t0) * pw;
+  const y = p => P.t + ph - Math.min(Math.max(p, 0), 100) / 100 * ph;
+  const curve = a.curve.curve;
+  let g = '';
+  for (const p of [0, 25, 50, 75, 100]) {
+    g += `<line x1="${P.l}" y1="${y(p)}" x2="${W - P.r}" y2="${y(p)}" stroke="${cssv('--line')}" ${p && p !== 100 ? 'stroke-dasharray="2 5"' : ''}/>`;
+    if (p % 50 === 0) g += `<text x="${P.l - 8}" y="${y(p) + 4}" text-anchor="end">${p}%</text>`;
+  }
+  g += `<line x1="${x(t0)}" y1="${y(0)}" x2="${x(t1)}" y2="${y(100)}" stroke="${cssv('--muted')}" stroke-dasharray="6 5"/>`;
+  const d = new Date(t0); d.setHours(24, 0, 0, 0);
+  for (; d.getTime() < t1; d.setDate(d.getDate() + 1)) {
+    const today = d.toDateString() === new Date().toDateString();
+    g += `<text x="${x(d.getTime() + 43200000)}" y="${H - 8}" text-anchor="middle" style="${today ? 'fill:var(--text);font-weight:600' : ''}">${today ? 'Today' : d.toLocaleDateString([], { weekday: 'short' })}</text>`;
+  }
+  // whole account
+  const pts = curve.map(([t, p]) => `${x(new Date(t).getTime()).toFixed(1)},${y(p).toFixed(1)}`).join(' ');
+  g += `<polyline points="${pts}" fill="none" stroke="${cssv('--other')}" stroke-width="3" stroke-linejoin="round"/>`;
+  for (const [t, p] of a.curve.readings) {
+    g += `<circle cx="${x(new Date(t).getTime())}" cy="${y(p)}" r="4" fill="var(--surface)" stroke="${cssv('--other')}" stroke-width="2"><title>Account: ${r0(p)}% on ${new Date(t).toLocaleString()}</title></circle>`;
+  }
+  // you: rate x your tokens, scaled so it ends at your share
+  let youLine = '';
+  if (share.pct !== null && share.pct > 0) {
+    const cum = (a.curve.device_cum || {})[me];
+    let ys;
+    if (STATE.solo[a.account_id]) ys = curve.map(c => c[1]);
+    else if (cum && cum.length === curve.length && cum[cum.length - 1] > 0) {
+      const last = cum[cum.length - 1];
+      ys = cum.map(v => share.pct * v / last);
+    }
+    if (ys) {
+      youLine = ys.map((v, i) => `${x(new Date(curve[i][0]).getTime()).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+      g += `<polyline points="${youLine}" fill="none" stroke="${cssv('--accent')}" stroke-width="3" stroke-linejoin="round"/>`;
+      const lx = x(new Date(curve[curve.length - 1][0]).getTime()), ly = y(ys[ys.length - 1]);
+      g += `<circle cx="${lx}" cy="${ly}" r="5.5" fill="${cssv('--accent')}"/>`;
+      g += `<text x="${lx + 9}" y="${ly + 4}" style="fill:var(--accent);font-weight:600;font-size:13px">You ${share.kind === 'rough' ? '≈' : ''}${pctTxt(ys[ys.length - 1])}</text>`;
+    }
+  }
+  const last = curve[curve.length - 1];
+  const ax = x(new Date(last[0]).getTime()), ay = y(last[1]);
+  g += `<circle cx="${ax}" cy="${ay}" r="5.5" fill="${cssv('--other')}"/>`;
+  g += `<text x="${ax + 9}" y="${ay - 6}" style="fill:var(--text);font-weight:600;font-size:13px">Account ${r0(last[1])}%</text>`;
+  return `<div style="margin-top:18px;border-top:1px solid var(--line);padding-top:14px">
+    <div class="legend">
+      ${youLine ? `<span><i style="border-color:${cssv('--accent')}"></i>You</span>` : ''}
+      <span><i style="border-color:${cssv('--other')}"></i>Whole account (everyone)</span>
+      <span><i class="dash" style="border-color:${cssv('--muted')}"></i>Even pace to 100%</span>
+    </div>
+    <svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="This week: your use and the whole account's use of the weekly limit">${g}</svg>
+    ${share.pct === null ? `<p class="footnote">Your line appears once your share can be worked out.</p>` : ''}
+  </div>`;
+}
+
+// ------------------------------------------------------------- one account
+function accountCard(a, me) {
+  const wk = a.weekly, live = wk && !wk.expired;
+  const share = yourShare(a, me);
+  const dev = (a.devices || []).find(d => d.device_id === me);
+  const v = accountVerdict(wk);
+  const others = live ? Math.max(wk.percent - (share.pct || 0), 0) : null;
+  const facts = [];
+  facts.push(`<div class="fact"><div class="k">You used</div><div class="v num">${share.pct === null ? '—' : (share.kind === 'rough' ? '≈ ' : '') + pctTxt(share.pct)}</div></div>`);
+  if (live) {
+    facts.push(`<div class="fact"><div class="k">Everyone else</div><div class="v num">${share.pct === null ? '—' : pctTxt(others)}</div></div>`);
+    facts.push(`<div class="fact"><div class="k">Whole account</div><div class="v num">${r0(wk.percent)}%</div></div>`);
+    facts.push(`<div class="fact"><div class="k">Left</div><div class="v num">${r0(Math.max(100 - wk.percent, 0))}%</div></div>`);
+  }
+  facts.push(`<div class="fact"><div class="k">Your messages this week</div><div class="v num">${(dev ? dev.week_msgs : 0).toLocaleString()}</div></div>`);
+  const needReset = !live;
+  return `<div class="card">
+    <div class="acct-title">
+      <h2>${esc(acctName(a))}</h2>
+      ${dev && dev.current ? '<span class="chip now">signed in now</span>' : (dev ? '<span class="chip">used earlier</span>' : '')}
+      ${a.email ? '' : `<button class="linkbtn" data-name="${esc(a.account_id)}">Name this account</button>`}
+    </div>
+    <div class="hero">
+      <div>${ring(share, wk)}</div>
+      <div>
+        <span class="acc ${share.kind}">${esc(share.label)}</span>
+        <p class="say">${share.pct === null
+          ? (live ? `The whole account is at ${r0(wk.percent)}%, shared with everyone who uses it.` : 'No weekly % added for this account yet.')
+          : `You used ${share.kind === 'rough' ? 'about ' : ''}${pctTxt(share.pct)} of this week's limit.`}</p>
+        <p class="small">${esc(share.explain)}</p>
+        ${live ? `<p class="small" style="margin-top:6px">Resets ${esc(when(wk.resets_at))}, in ${until(wk.resets_at)}. % updated ${ago(wk.captured_at)}.</p>` : ''}
+        ${v ? `<p class="small" style="margin-top:6px;color:var(--${v.cls === 'good' ? 'good' : v.cls === 'warn' ? 'warn' : 'bad'})">${esc(v.text)}</p>` : ''}
+        <label class="solo"><input type="checkbox" data-solo="${esc(a.account_id)}" ${STATE.solo[a.account_id] ? 'checked' : ''}> Only I use this account</label>
+        <form class="update" data-account="${esc(a.account_id)}">
+          <label>Account's weekly % in <code>/usage</code> <input name="weekly_percent" type="number" min="0" max="100" step="1" required
+            placeholder="${live ? r0(wk.percent) : '0'}" aria-label="Weekly percent used by the whole account"></label>
+          ${needReset ? `<label>Resets at <input name="weekly_resets_at" type="datetime-local" required></label>` : ''}
+          <button class="btn" type="submit">Update</button>
+          <span class="err" data-err></span>
+        </form>
+      </div>
+    </div>
+    <div class="facts">${facts.join('')}</div>
+    ${chart(a, share, me)}
+  </div>`;
+}
+
+// ------------------------------------------------------------------ render
+function render() {
+  const d = STATE.data;
+  document.getElementById('meta').textContent =
+    `Updated ${new Date(d.generated_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · refreshes every 2 minutes`;
+  const un = document.getElementById('unlinked');
+  un.hidden = !d.unlinked_devices.length;
+  un.textContent = d.unlinked_devices.length
+    ? `${d.unlinked_devices.join(', ')} ${d.unlinked_devices.length === 1 ? "isn't" : "aren't"} linked to an account yet. Reinstall the monitor there to include ${d.unlinked_devices.length === 1 ? 'it' : 'them'}.` : '';
+  const main = document.getElementById('main'), others = document.getElementById('others');
+  if (!d.accounts.length) {
+    document.getElementById('picker').hidden = true;
+    main.innerHTML = `<div class="card"><h2>No computers are reporting yet</h2><p class="small">Install the monitor on a computer that uses Claude Code. It appears here within 15 minutes.</p></div>`;
+    others.innerHTML = '';
+    return;
+  }
+  // computers, by how much they used Claude this week
+  const devs = {};
+  for (const a of d.accounts) for (const x of a.devices) {
+    const e = devs[x.device_id] || (devs[x.device_id] = { id: x.device_id, label: x.label, w: 0 });
+    e.w += x.week_weighted || 0;
+  }
+  const list = Object.values(devs).sort((p, q) => q.w - p.w);
+  if (!devs[STATE.me]) STATE.me = list[0].id;
+  const sel = document.getElementById('me');
+  sel.innerHTML = list.map(x => `<option value="${esc(x.id)}">${esc(x.label)}</option>`).join('');
+  sel.value = STATE.me;
+  document.getElementById('picker').hidden = list.length < 2;
+
+  // accounts this computer used this week (or is signed in to), current first
+  const mineOf = a => a.devices.find(x => x.device_id === STATE.me);
+  const used = d.accounts.filter(a => { const m = mineOf(a); return m && (m.week_msgs > 0 || m.current); })
+    .sort((p, q) => (mineOf(q).current - mineOf(p).current) || ((mineOf(q).week_msgs || 0) - (mineOf(p).week_msgs || 0)));
+  const rest = d.accounts.filter(a => !used.includes(a));
+  main.innerHTML = used.length
+    ? `<p class="section-label" style="margin-top:14px">Accounts used on ${esc(devs[STATE.me].label)} this week</p>` + used.map(a => accountCard(a, STATE.me)).join('')
+    : `<div class="card"><h2>${esc(devs[STATE.me].label)} hasn't used Claude this week</h2></div>`;
+  others.innerHTML = rest.length
+    ? `<p class="section-label">Other accounts (${rest.length})</p>` + rest.map(a => accountCard(a, STATE.me)).join('') : '';
+}
+
+async function load() {
+  if (STATE.busy) return;
+  const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest('form.update');
+  if (typing && STATE.data) return;            // never wipe a number someone is typing
+  STATE.busy = true;
+  try {
+    const res = await fetch('/api/weekly');
+    if (!res.ok) throw new Error('server returned ' + res.status);
+    STATE.data = await res.json();
+    document.getElementById('banner').hidden = true;
+    render();
+  } catch (e) {
+    document.getElementById('bannerText').textContent = STATE.data
+      ? `Couldn't refresh (${e.message}). Showing what was loaded ${ago(STATE.data.generated_at)}.`
+      : `Couldn't load the weekly limit (${e.message}).`;
+    document.getElementById('banner').hidden = false;
+  } finally {
+    STATE.busy = false;
+  }
+}
+
+async function post(url, body) {
+  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(out.error || 'server returned ' + res.status);
+  return out;
+}
+
+document.getElementById('me').addEventListener('change', e => { STATE.me = e.target.value; save('cum.me', STATE.me); render(); });
+document.getElementById('retry').addEventListener('click', load);
+document.addEventListener('change', e => {
+  const box = e.target.closest('[data-solo]');
+  if (!box) return;
+  if (box.checked) STATE.solo[box.dataset.solo] = true; else delete STATE.solo[box.dataset.solo];
+  save('cum.solo', JSON.stringify(STATE.solo));
+  render();
+});
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-name]');
+  if (!b) return;
+  const name = prompt('Name for this account (for example its email address):');
+  if (!name || !name.trim()) return;
+  try { await post('/api/account-name', { account_id: b.dataset.name, name: name.trim() }); await load(); }
+  catch (ex) { alert("Couldn't save the name: " + ex.message); }
+});
+document.addEventListener('submit', async e => {
+  const f = e.target.closest('form.update');
+  if (!f) return;
+  e.preventDefault();
+  const err = f.querySelector('[data-err]'), btn = f.querySelector('button');
+  const a = STATE.data.accounts.find(x => x.account_id === f.dataset.account);
+  const pct = f.elements.weekly_percent.value;
+  const resetsInput = f.elements.weekly_resets_at;
+  const resets = resetsInput ? (resetsInput.value ? new Date(resetsInput.value).toISOString() : '') : (a.weekly && a.weekly.resets_at);
+  if (pct === '' || isNaN(+pct) || +pct < 0 || +pct > 100) { err.textContent = 'Type the weekly % shown in /usage (0 to 100).'; return; }
+  if (!resets) { err.textContent = 'Add when the week resets (shown next to the % in /usage).'; return; }
+  btn.disabled = true; err.textContent = '';
+  try {
+    await post('/api/manual-limit', { account_id: a.account_id, weekly_percent: pct, weekly_resets_at: resets });
+    document.activeElement.blur();
+    await load();
+  } catch (ex) {
+    err.textContent = "Couldn't save: " + ex.message;
+    btn.disabled = false;
+  }
+});
+addEventListener('resize', () => { if (STATE.data) render(); });
+load();
+setInterval(() => { if (!document.hidden) load(); }, 120000);
+</script>
+</body>
+</html>

@@ -1,0 +1,255 @@
+"""Engine v3 scenarios: every one compares the engine with the simulated truth.
+
+Run:  python -m unittest discover -s tests -v
+"""
+
+import os
+import sys
+import unittest
+from datetime import timedelta
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sim  # noqa: E402
+import engine  # noqa: E402
+
+
+def dev_pct(report, acct, device, kind="weekly"):
+    w = report["accounts"][acct][kind]
+    d = next((x for x in w["devices"] if x["device_id"] == device), None)
+    return d["percent"] if d else None
+
+
+class Close:
+    """Relative tolerance with an absolute floor for small numbers."""
+
+    def assertNear(self, got, want, rel=0.10, abs_=0.3, msg=""):
+        self.assertIsNotNone(got, msg or "no value")
+        self.assertLessEqual(abs(got - want), max(rel * abs(want), abs_),
+                             "%s got %.2f want %.2f" % (msg, got, want))
+
+
+class TestEngine(unittest.TestCase, Close):
+
+    # 1 -------------------------------------------------------------------
+    def test_solo_account_terminal_readings_exact(self):
+        """One laptop alone on a Max 20x account, terminal readings."""
+        f = sim.Fleet(seed=1, days=4)
+        f.account("solo", "max20").user("lap", [("solo", None)], terminal=True, rate=5)
+        r = f.run().compute()
+        self.assertNear(r["fits"]["weekly"].budget, f.b["weekly"], rel=0.05)      # the Pro week
+        self.assertNear(dev_pct(r, "solo", "lap"), f.true_percent("solo", "weekly", f.end, "lap"), rel=0.05)
+        self.assertEqual(r["accounts"]["solo"]["weekly"]["status"], "calculated")
+        self.assertLess(r["accounts"]["solo"]["weekly"]["not_tracked_percent"], 0.5)
+
+    # 2 -------------------------------------------------------------------
+    def test_shared_account_with_untracked_people(self):
+        """Your laptop + 5 people without the agent on a Max 20x account, typed
+        readings only there. The budget comes from elsewhere in the fleet (a
+        solo Pro laptop in a terminal), and your laptop's % is still right."""
+        f = sim.Fleet(seed=2, days=4)
+        f.account("shared", "max20")
+        f.user("mine", [("shared", None)], hours=(10, 18), rate=4)
+        for i, hrs in enumerate([(9, 17), (11, 20), (14, 23), (8, 12), (18, 24)]):
+            f.user("other%d" % i, [("shared", None)], tracked=False, hours=hrs, rate=4)
+        f.type_readings("shared", hours=(9, 13, 18))
+        f.account("pro1", "pro").user("prolap", [("pro1", None)], terminal=True, rate=2, hours=(19, 23))
+        r = f.run().compute()
+        self.assertNear(dev_pct(r, "shared", "mine"), f.true_percent("shared", "weekly", f.end, "mine"), rel=0.10)
+        w = r["accounts"]["shared"]["weekly"]
+        last = w["reported_at"]
+        true_untracked = f.true_percent("shared", "weekly", last) - f.true_percent("shared", "weekly", last, "mine")
+        self.assertNear(w["not_tracked_percent"], true_untracked, rel=0.10, abs_=1.5)
+
+    # 3 -------------------------------------------------------------------
+    def test_plan_detected_without_being_told(self):
+        """A Max 5x account nobody reports a plan for, fully tracked, one of
+        its two users in a terminal (precise readings): detected as Max 5x."""
+        f = sim.Fleet(seed=3, days=4)
+        f.account("ref", "max20").user("reflap", [("ref", None)], terminal=True, rate=4)
+        f.account("five", "max5", reported=False)
+        f.user("a", [("five", None)], hours=(9, 17), rate=4, terminal=True)
+        f.user("b", [("five", None)], hours=(12, 21), rate=3, opus_share=0.3)
+        r = f.run().compute()
+        t = r["tiers"]["five"]
+        self.assertEqual((t.tier, t.source), ("max5", "detected"))
+        self.assertEqual(t.confidence, "high")
+        self.assertEqual(r["accounts"]["five"]["weekly"]["status"], "calculated_plan_detected")
+        for dev in ("a", "b"):
+            self.assertNear(dev_pct(r, "five", dev), f.true_percent("five", "weekly", f.end, dev), rel=0.12, msg=dev)
+
+    def test_typed_only_plan_left_unknown_not_guessed(self):
+        """Same account but only typed readings: a clean Max 5x and a shared
+        Max 20x look alike, so the engine says 'at least Max 5x' and waits."""
+        f = sim.Fleet(seed=3, days=4)
+        f.account("ref", "max20").user("reflap", [("ref", None)], terminal=True, rate=4)
+        f.account("five", "max5", reported=False)
+        f.user("a", [("five", None)], hours=(9, 17), rate=4)
+        f.user("b", [("five", None)], hours=(12, 21), rate=3, opus_share=0.3)
+        f.type_readings("five", hours=(9, 13, 18, 22))
+        r = f.run().compute()
+        t = r["tiers"]["five"]
+        self.assertIn(t.tier, (None, "max5"))
+        if t.tier is None:
+            self.assertEqual(t.at_least, "max5")
+            self.assertEqual(r["accounts"]["five"]["weekly"]["status"], "not_measured")
+
+    # 4 -------------------------------------------------------------------
+    def test_laptop_switching_accounts(self):
+        """A laptop on indigo until day 2, then cobalt; both shared."""
+        f = sim.Fleet(seed=4, days=4)
+        switch = f.start + timedelta(days=2, hours=1)
+        f.account("indigo", "max20").account("cobalt", "max20")
+        f.user("me", [("indigo", None), ("cobalt", switch)], hours=(9, 19), rate=5)
+        f.user("x", [("indigo", None)], tracked=False, hours=(10, 20), rate=3)
+        f.user("y", [("cobalt", None)], tracked=False, hours=(13, 23), rate=3)
+        f.type_readings("indigo", hours=(9, 14, 19)).type_readings("cobalt", hours=(9, 14, 19))
+        f.account("pro1", "pro").user("prolap", [("pro1", None)], terminal=True, rate=2, hours=(20, 24))
+        r = f.run().compute()
+        for acct in ("indigo", "cobalt"):
+            self.assertNear(dev_pct(r, acct, "me"), f.true_percent(acct, "weekly", f.end, "me"), rel=0.10, msg=acct)
+        runs = [a for a, _, _ in r["devices"]["me"]["switches"]]
+        self.assertEqual(runs, ["indigo", "cobalt"])
+        self.assertIn("indigo", r["devices"]["me"]["accounts"])
+        self.assertIn("cobalt", r["devices"]["me"]["accounts"])
+
+    # 5 -------------------------------------------------------------------
+    def test_typo_in_a_reading_is_ignored(self):
+        f = sim.Fleet(seed=5, days=4)
+        f.account("solo", "max20").user("lap", [("solo", None)], rate=5)
+        f.type_readings("solo", hours=(9, 13, 18))
+        f.account("pro1", "pro").user("prolap", [("pro1", None)], terminal=True, rate=2)
+        f.run()
+        mid = f.start + timedelta(days=1, hours=15)
+        resets = f.window("solo", "weekly", mid)[1]
+        typo = engine.Reading("solo", "weekly", mid, 95.0, resets, True)   # meant 9.5
+        good = f.compute()
+        bad = f.compute(typo=typo)
+        self.assertNear(dev_pct(bad, "solo", "lap"), dev_pct(good, "solo", "lap"), rel=0.02)
+        self.assertLess(bad["accounts"]["solo"]["weekly"]["reported"], 90)
+
+    # 6 -------------------------------------------------------------------
+    def test_no_plan_known_anywhere_means_not_measured(self):
+        f = sim.Fleet(seed=6, days=3)
+        f.account("a", "max20", reported=False).user("lap", [("a", None)], rate=4)
+        f.type_readings("a")
+        r = f.run().compute()
+        w = r["accounts"]["a"]["weekly"]
+        self.assertEqual(w["status"], "not_measured")
+        self.assertIsNone(dev_pct(r, "a", "lap"))
+        self.assertGreater(w["tracked_units"], 0)
+
+    # 7 -------------------------------------------------------------------
+    def test_only_dirty_data_is_flagged_and_never_understates(self):
+        """Every account shared with untracked people, typed readings only:
+        the laptop's % may be too high, never too low, and it isn't 'high'."""
+        f = sim.Fleet(seed=7, days=4)
+        f.account("s1", "max20").account("s2", "max20")
+        f.user("me", [("s1", None)], hours=(9, 18), rate=4)
+        f.user("you", [("s2", None)], hours=(9, 18), rate=4)
+        for i in range(4):
+            f.user("u%d" % i, [("s1" if i % 2 else "s2", None)], tracked=False, hours=(8 + i, 20 + i), rate=4)
+        f.type_readings("s1", hours=(10, 16)).type_readings("s2", hours=(10, 16))
+        r = f.run().compute()
+        truth = f.true_percent("s1", "weekly", f.end, "me")
+        got = dev_pct(r, "s1", "me")
+        self.assertGreaterEqual(got, truth * 0.95)
+        self.assertNotEqual(r["accounts"]["s1"]["weekly"]["confidence"], "high")
+
+    # 8 -------------------------------------------------------------------
+    def test_weekly_reset_uses_the_new_window(self):
+        f = sim.Fleet(seed=8, days=4)
+        f.account("a", "max20", week_offset_h=24 * 5)       # resets on day 2 of the run
+        f.user("lap", [("a", None)], rate=5)
+        f.type_readings("a", hours=(9, 13, 18))
+        f.account("pro1", "pro").user("prolap", [("pro1", None)], terminal=True, rate=2)
+        r = f.run().compute()
+        w = r["accounts"]["a"]["weekly"]
+        self.assertEqual(w["resets_at"], f.window("a", "weekly", f.end)[1])
+        self.assertNear(dev_pct(r, "a", "lap"), f.true_percent("a", "weekly", f.end, "lap"), rel=0.10)
+
+    # 9 -------------------------------------------------------------------
+    def test_opus_and_sonnet_users_counted_fairly(self):
+        """Same message count, different models: Opus must count much more."""
+        f = sim.Fleet(seed=9, days=4)
+        f.account("t", "max20")
+        f.user("opus", [("t", None)], rate=4, opus_share=1.0)
+        f.user("sonnet", [("t", None)], rate=4, opus_share=0.0)
+        f.type_readings("t", hours=(8, 12, 16, 20))
+        f.account("pro1", "pro").user("prolap", [("pro1", None)], terminal=True, rate=2)
+        r = f.run().compute()
+        po, ps = dev_pct(r, "t", "opus"), dev_pct(r, "t", "sonnet")
+        self.assertNear(po, f.true_percent("t", "weekly", f.end, "opus"), rel=0.10)
+        self.assertNear(ps, f.true_percent("t", "weekly", f.end, "sonnet"), rel=0.10)
+        self.assertGreater(po, 3 * ps)
+
+    # 10 ------------------------------------------------------------------
+    def test_five_hour_window_per_laptop(self):
+        f = sim.Fleet(seed=10, days=2)
+        f.account("a", "max20").user("lap", [("a", None)], terminal=True, rate=5, hours=(9, 23))
+        r = f.run().compute()
+        w = r["accounts"]["a"]["5h"]
+        self.assertTrue(w["window_known"])
+        self.assertNear(dev_pct(r, "a", "lap", "5h"), f.true_percent("a", "5h", f.end, "lap"), rel=0.08)
+
+    # 11 ------------------------------------------------------------------
+    def test_no_reading_yet_uses_rolling_window(self):
+        """A laptop on an account nobody ever typed a reading for still gets a
+        % (plan reported, B known from the fleet)."""
+        f = sim.Fleet(seed=11, days=3)
+        f.account("quiet", "max20").user("lap", [("quiet", None)], rate=4)
+        f.account("pro1", "pro").user("prolap", [("pro1", None)], terminal=True, rate=2)
+        r = f.run().compute()
+        w = r["accounts"]["quiet"]["weekly"]
+        self.assertFalse(w["window_known"])
+        self.assertIsNone(w["reported"])
+        self.assertIsNotNone(dev_pct(r, "quiet", "lap"))
+
+
+    # 12 ------------------------------------------------------------------
+    def test_shared_account_plan_not_guessed_too_small(self):
+        """A Max 20x account shared with people without the agent, plan not
+        reported: the engine must not call it Pro or Max 5x. Unknown (or Max
+        20x) is fine; a smaller plan would inflate every laptop's %."""
+        for seed in range(12, 18):
+            f = sim.Fleet(seed=seed, days=4)
+            f.account("ref", "max20").user("reflap", [("ref", None)], terminal=True, rate=4)
+            f.account("cobalt", "max20", reported=False)
+            f.user("me", [("cobalt", None)], hours=(9, 18), rate=4)
+            for i in range(5):
+                f.user("p%d" % i, [("cobalt", None)], tracked=False, hours=(8 + i, 20 + i), rate=4)
+            f.type_readings("cobalt", hours=(9, 13, 18))
+            r = f.run().compute()
+            t = r["tiers"]["cobalt"]
+            self.assertIn(t.tier, (None, "max20"), "seed %d detected %s" % (seed, t.tier))
+            if t.tier is None:
+                self.assertEqual(r["accounts"]["cobalt"]["weekly"]["status"], "not_measured")
+
+
+class TestHelpers(unittest.TestCase):
+
+    def test_tier_text(self):
+        self.assertEqual(engine.tier_from_text("default_claude_max_20x"), "max20")
+        self.assertEqual(engine.tier_from_text("default_claude_max_5x"), "max5")
+        self.assertEqual(engine.tier_from_text("claude_pro"), "pro")
+        # Claude reports Pro as default_claude_ai (2026-10-30: Pro accounts looked "plan unknown")
+        self.assertEqual(engine.tier_from_text("default_claude_ai"), "pro")
+        self.assertIsNone(engine.tier_from_text(None))
+
+    def test_the_plan_claude_reports_wins_over_one_set_by_hand(self):
+        accts = {"a": engine.Account("a", reported_tier="max5", override_tier="pro"),
+                 "b": engine.Account("b", override_tier="pro"),
+                 "c": engine.Account("c")}
+        t = engine.resolve_tiers(accts, [], {"weekly": None})
+        self.assertEqual((t["a"].tier, t["a"].source), ("max5", "reported"))
+        self.assertEqual((t["b"].tier, t["b"].source), ("pro", "override"))
+        self.assertIsNone(t["c"].tier)
+
+    def test_non_decreasing_keeps_longest_run(self):
+        from datetime import datetime, timezone
+        t = lambda h: datetime(2026, 10, 12, h, tzinfo=timezone.utc)
+        rs = [engine.Reading("a", "weekly", t(h), p, t(23)) for h, p in [(1, 5), (2, 7), (3, 70), (4, 8), (5, 9)]]
+        self.assertEqual([r.percent for r in engine._non_decreasing(rs)], [5, 7, 8, 9])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,21 @@
+# secrets and a machine's own agent state - never commit
+config.json
+dist/claude-usage-agent/config.json
+state/
+*.pem
+!tests/data/*.pem
+.env
+*.env
+# built / downloaded
+build/
+dist/*.zip
+dist/manifest.json
+agent-release/
+__pycache__/
+*.pyc
+# data and logs
+*.db
+*.db-wal
+*.db-shm
+logs/
+*.log

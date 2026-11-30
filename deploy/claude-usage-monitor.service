@@ -1,0 +1,40 @@
+[Unit]
+Description=Claude usage monitor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=claudemon
+Group=claudemon
+WorkingDirectory=/opt/claude-usage-monitor
+Environment=CUM_DB=/var/lib/claude-usage-monitor/usage.db
+Environment=CUM_HOST=127.0.0.1
+Environment=CUM_PORT=8787
+Environment=CUM_RELEASE_DIR=/var/lib/claude-usage-monitor/agent-release
+# edits in the app (typed readings, renames, removing laptops); the app's own sign-in guards them
+Environment=CUM_DASHBOARD_WRITES=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONUNBUFFERED=1
+# CUM_TOKEN=<the agents' ingest token>
+EnvironmentFile=/etc/claude-usage-monitor.env
+ExecStart=/usr/bin/python3 server/app.py
+Restart=on-failure
+RestartSec=5
+
+# hardening - the service needs nothing but its own data directory
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/claude-usage-monitor
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+
+[Install]
+WantedBy=multi-user.target

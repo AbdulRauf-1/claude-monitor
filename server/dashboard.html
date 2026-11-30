@@ -1,0 +1,786 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Usage</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f7f7f5;
+    --surface: #ffffff;
+    --surface-2: #f2f2ef;
+    --text: #141413;
+    --text-2: #52514e;
+    --muted: #8a8984;
+    --line: #e6e5df;
+    --line-strong: #cfcec6;
+    --accent: #2a6fd6;
+    --accent-soft: #e8f0fc;
+    --good: #1a7f37;
+    --good-soft: #e6f4ea;
+    --warn: #9a6700;
+    --warn-soft: #fff4d6;
+    --bad: #c4321f;
+    --bad-soft: #fde9e6;
+    --track: #ecebe6;
+    --d1: #2a6fd6; --d2: #e0682e; --d3: #18a06f; --d4: #c99100;
+    --d5: #d0548a; --d6: #7d5bd0; --d7: #3f9aa3; --d8: #8c6d46;
+    --radius: 10px;
+    --shadow: 0 1px 2px rgba(20,20,19,.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --page: #0f0f0e; --surface: #1a1a19; --surface-2: #222220;
+      --text: #f4f4f2; --text-2: #c3c2b9; --muted: #8a8984;
+      --line: #2c2c2a; --line-strong: #3d3d3a;
+      --accent: #5b95eb; --accent-soft: #1d2a3d;
+      --good: #4cc26c; --good-soft: #17301f;
+      --warn: #e2b23f; --warn-soft: #33290f;
+      --bad: #f0705d; --bad-soft: #3a1c18;
+      --track: #2a2a28;
+      --d1: #5b95eb; --d2: #ec7f48; --d3: #2fbf88; --d4: #d9a92a;
+      --d5: #e271a3; --d6: #9b7ee6; --d7: #58b4bd; --d8: #b08f66;
+      --shadow: none;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--page); color: var(--text);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 20px 16px 64px; }
+  .num { font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); }
+  .sec { color: var(--text-2); }
+  h1 { font-size: 18px; margin: 0; font-weight: 650; letter-spacing: -.01em; }
+  h2 { font-size: 13px; margin: 0; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; color: var(--text-2); }
+  .section { margin-top: 28px; }
+  .section-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
+  .section-head .spacer { flex: 1; }
+
+  /* header */
+  .top { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+  .top .meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .top .spacer { flex: 1; }
+  .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  label.ctl { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); }
+  select, input {
+    font: inherit; font-size: 13px; height: 32px; padding: 0 8px; border-radius: 7px;
+    border: 1px solid var(--line-strong); background: var(--surface); color: var(--text);
+  }
+  select { max-width: 230px; }
+  .seg { display: inline-flex; align-self: flex-start; border: 1px solid var(--line-strong); border-radius: 7px; overflow: hidden; height: 32px; }
+  .seg button {
+    font: inherit; font-size: 12px; border: 0; background: var(--surface); color: var(--text-2);
+    padding: 0 11px; cursor: pointer; border-left: 1px solid var(--line-strong);
+  }
+  .seg button:first-child { border-left: 0; }
+  .seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .btn {
+    font: inherit; font-size: 12px; height: 30px; padding: 0 12px; border-radius: 7px; cursor: pointer;
+    border: 1px solid var(--line-strong); background: var(--surface); color: var(--text);
+  }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.link { border: 0; background: none; color: var(--accent); padding: 0; height: auto; }
+  .btn:disabled { opacity: .6; cursor: default; }
+
+  .banner {
+    display: flex; gap: 12px; align-items: center; padding: 10px 14px; border-radius: var(--radius);
+    background: var(--bad-soft); color: var(--bad); margin-top: 16px; font-size: 13px;
+  }
+  .banner .spacer { flex: 1; }
+  [hidden] { display: none !important; }
+
+  /* cards */
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+  .accounts { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); }
+  .acct { padding: 16px 18px 14px; display: flex; flex-direction: column; gap: 14px; }
+  .acct-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .acct-head .name { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip {
+    font-size: 11px; padding: 1px 7px; border-radius: 99px; background: var(--surface-2);
+    color: var(--text-2); white-space: nowrap;
+  }
+  .chip.good { background: var(--good-soft); color: var(--good); }
+  .chip.warn { background: var(--warn-soft); color: var(--warn); }
+  .chip.bad { background: var(--bad-soft); color: var(--bad); }
+
+  .limit-row { display: flex; align-items: baseline; gap: 10px; }
+  .limit-row .big { font-size: 30px; font-weight: 650; letter-spacing: -.02em; line-height: 1; }
+  .limit-row .small { font-size: 17px; font-weight: 600; }
+  .limit-row .lbl { font-size: 12px; color: var(--text-2); }
+  .limit-row .spacer { flex: 1; }
+  .limit-row .reset { font-size: 12px; color: var(--muted); text-align: right; }
+
+  .bar { position: relative; height: 12px; border-radius: 6px; background: var(--track); overflow: visible; margin-top: 8px; }
+  .bar.thin { height: 6px; border-radius: 3px; }
+  .bar .fill { position: absolute; top: 0; bottom: 0; display: flex; border-radius: inherit; overflow: hidden; left: 0; }
+  .bar .fill span { display: block; height: 100%; }
+  .bar .fill span + span { box-shadow: inset 2px 0 0 var(--surface); }
+  .bar .tick { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--text); border-radius: 1px; opacity: .55; }
+  .pace { font-size: 12px; margin-top: 7px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+  .dot.good { background: var(--good); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+  .dot.idle { background: var(--line-strong); }
+
+  .devlist { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+  .devrow { display: grid; grid-template-columns: 10px minmax(0,1fr) 64px 56px; gap: 8px; align-items: center; font-size: 13px; padding: 2px 4px; border-radius: 6px; }
+  .devrow.head { font-size: 11px; color: var(--muted); padding-top: 0; padding-bottom: 0; }
+  .devrow.head span { text-align: right; }
+  .devrow.sel { background: var(--accent-soft); }
+  .devrow .tag { font-size: 11px; color: var(--muted); margin-left: 6px; }
+  .limits-cell div { line-height: 1.5; }
+  .devrow .sw { width: 10px; height: 10px; border-radius: 3px; }
+  .devrow .lab { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .devrow .pct { font-weight: 600; text-align: right; }
+  .devrow .pct2 { text-align: right; color: var(--text-2); }
+  .acct-foot { display: flex; gap: 10px; align-items: center; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+  .acct-foot .spacer { flex: 1; }
+  .empty-reading { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; font-size: 12.5px; color: var(--text-2); }
+
+  form.reading { display: grid; gap: 8px; grid-template-columns: 1fr 1fr; background: var(--surface-2); padding: 12px; border-radius: 8px; }
+  form.reading label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--text-2); }
+  form.reading input { width: 100%; }
+  form.reading .actions { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; }
+  form.reading .err { color: var(--bad); font-size: 12px; }
+
+  /* tiles */
+  .tiles { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-bottom: 12px; }
+  .tile { padding: 12px 14px; }
+  .tile .k { font-size: 11.5px; color: var(--muted); }
+  .tile .v { font-size: 21px; font-weight: 650; margin-top: 2px; letter-spacing: -.01em; }
+  .tile .n { font-size: 12px; color: var(--text-2); }
+
+  /* tables */
+  .tablecard { padding: 4px 0; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 9px 14px; text-align: right; font-size: 13px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  td { font-variant-numeric: tabular-nums; }
+  th.l, td.l { text-align: left; }
+  tbody tr:last-child td { border-bottom: 0; }
+  td .sub { display: block; font-size: 11.5px; color: var(--muted); }
+  td.wrap { white-space: normal; }
+  .status { display: inline-flex; align-items: center; gap: 6px; }
+
+  .chartcard { padding: 14px 16px 8px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--text-2); margin-bottom: 6px; }
+  .legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-right: 6px; vertical-align: -1px; }
+  svg text { font: 11px system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--muted); }
+  .two { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 470px), 1fr)); }
+
+  details.how { margin-top: 28px; font-size: 13px; color: var(--text-2); }
+  details.how summary { cursor: pointer; color: var(--text); font-weight: 600; }
+  details.how ul { padding-left: 18px; margin: 8px 0 0; }
+  details.how li { margin: 4px 0; }
+
+  .tip {
+    position: fixed; pointer-events: none; opacity: 0; background: var(--surface); color: var(--text);
+    border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px 10px; font-size: 12px;
+    box-shadow: 0 6px 18px rgba(0,0,0,.14); z-index: 20; min-width: 160px;
+  }
+  .tip b { display: block; margin-bottom: 4px; }
+  .tip .r { display: flex; justify-content: space-between; gap: 16px; }
+
+  .skel { background: linear-gradient(90deg, var(--surface-2), var(--line), var(--surface-2)); background-size: 200% 100%;
+          animation: pulse 1.4s ease-in-out infinite; border-radius: var(--radius); }
+  @keyframes pulse { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+  @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+  .empty-state { padding: 28px; text-align: center; color: var(--text-2); }
+  .empty-state b { display: block; color: var(--text); margin-bottom: 4px; font-size: 15px; }
+
+  @media (max-width: 520px) {
+    .accounts, .two { grid-template-columns: 1fr; }
+    select { max-width: 100%; }
+    .controls { width: 100%; }
+    label.ctl { flex: 1; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <h1>Claude usage</h1>
+      <div class="meta" id="meta">Loading…</div>
+    </div>
+    <a class="btn primary" href="/weekly" style="display:inline-flex;align-items:center;text-decoration:none;height:32px;align-self:flex-end">Weekly limit view</a>
+    <div class="spacer"></div>
+    <div class="controls">
+      <label class="ctl">Account
+        <select id="accountSelect"><option value="">All accounts</option></select>
+      </label>
+      <label class="ctl">Device
+        <select id="deviceSelect"><option value="">All devices</option></select>
+      </label>
+      <label class="ctl">Range
+        <span class="seg" id="rangeSeg">
+          <button data-days="7" aria-pressed="false">7d</button>
+          <button data-days="14" aria-pressed="true">14d</button>
+          <button data-days="30" aria-pressed="false">30d</button>
+        </span>
+      </label>
+    </div>
+  </div>
+
+  <div class="banner" id="errorBanner" hidden>
+    <span id="errorText">Couldn't load the latest data.</span>
+    <span class="spacer"></span>
+    <button class="btn" id="retryBtn">Retry now</button>
+  </div>
+
+  <section class="section">
+    <div class="section-head"><h2>Plan limits</h2><span class="muted" style="font-size:12px">per Claude account · filters don't apply</span></div>
+    <div class="accounts" id="accounts">
+      <div class="skel" style="height:250px"></div><div class="skel" style="height:250px"></div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><h2>Devices</h2><span class="muted" style="font-size:12px">last 7 days</span></div>
+    <div class="card tablecard" id="devices"><div class="skel" style="height:120px;margin:10px"></div></div>
+  </section>
+
+  <section class="section">
+    <div class="section-head">
+      <h2>Usage</h2><span class="muted" style="font-size:12px" id="scopeLabel"></span>
+      <span class="spacer"></span>
+      <span class="seg" id="metricSeg">
+        <button data-metric="fresh" aria-pressed="true">Tokens</button>
+        <button data-metric="messages" aria-pressed="false">Messages</button>
+        <button data-metric="usd" aria-pressed="false">API-equivalent $</button>
+      </span>
+    </div>
+    <div class="tiles" id="tiles"></div>
+    <div class="card chartcard">
+      <div class="legend" id="dayLegend"></div>
+      <div id="dayChart"><div class="skel" style="height:240px"></div></div>
+    </div>
+  </section>
+
+  <section class="section two">
+    <div>
+      <div class="section-head"><h2>Projects</h2><span class="muted" style="font-size:12px" id="projRange"></span></div>
+      <div class="card tablecard" id="projects"></div>
+    </div>
+    <div>
+      <div class="section-head"><h2>Models</h2><span class="muted" style="font-size:12px" id="modelRange"></span></div>
+      <div class="card tablecard" id="models"></div>
+    </div>
+  </section>
+
+  <details class="how">
+    <summary>How these numbers are calculated</summary>
+    <ul>
+      <li><b>Plan limit %</b> is Claude's own figure for the account. The agent picks it up from Claude Code's status line whenever someone on the account uses Claude Code in a <b>terminal</b> (Pro and Max plans). The Claude desktop app doesn't expose it, so for desktop-only accounts use <b>Enter reading</b> with the numbers from <code>/usage</code>.</li>
+      <li><b>Per-device share</b>: between two readings the account's % rises while the tracked devices log tokens. The gaps where the tracked devices explain the rise best give the cost of 1% in tokens; each device's share is that rate × its tokens since the window opened, and the rest of the account's % is <b>Other computers (no agent)</b> - computers on the account without the agent, or claude.ai chat. Accounts on the same plan share the rate. Other computers may have been active in every gap, so device figures are upper limits (≤) and the untracked share a minimum (≥); a gap in which only one laptop worked makes them exact. Token weights: input ×1, cache write ×1.25, cache read ×0.1, output ×5.</li>
+      <li><b>Switching accounts</b>: every message is credited to the account that was signed in when it was sent. The agent records each switch after every reply, so a device that moves between accounts appears on each account's card with its own share; "now on another account" marks where it has left.</li>
+      <li><b>Pace</b> compares % used with how much of the window has passed. "On pace for 80%" means the account ends the window at 80% if usage continues at the same rate.</li>
+      <li><b>Tokens</b> here are input + cache writes + output. Cache reads (re-reading the same context) are about 98% of raw tokens and cost a tenth as much, so they are left out to keep the numbers meaningful.</li>
+      <li><b>API-equivalent $</b> is what the same tokens would cost at API list prices. Subscriptions are not billed per token; this is for comparison only.</li>
+      <li><b>Device status</b>: Reporting = agent checked in within 45 minutes; Late = within 24 hours; Silent = longer, so the agent or its schedule has stopped.</li>
+    </ul>
+  </details>
+</div>
+<div class="tip" id="tip"></div>
+
+<script>
+const DEV_COLORS = ['--d1','--d2','--d3','--d4','--d5','--d6','--d7','--d8'];
+const cssv = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const STATE = { data: null, device: '', account: '', days: 14, metric: 'fresh', editing: null, colorOf: {} };
+try {
+  STATE.device = localStorage.getItem('cum.device') || '';
+  STATE.account = localStorage.getItem('cum.account') || '';
+  STATE.days = +localStorage.getItem('cum.days') || 14;
+  STATE.metric = localStorage.getItem('cum.metric') || 'fresh';
+} catch (e) {}
+
+// ------------------------------------------------------------- formatting
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => {
+  if (n === null || n === undefined || isNaN(n)) return '—';
+  const a = Math.abs(n);
+  if (a >= 1e9) return (n / 1e9).toFixed(a >= 1e10 ? 1 : 2) + 'B';
+  if (a >= 1e6) return (n / 1e6).toFixed(a >= 1e7 ? 0 : 1) + 'M';
+  if (a >= 1e3) return (n / 1e3).toFixed(a >= 1e4 ? 0 : 1) + 'K';
+  return Math.round(n).toLocaleString();
+};
+const money = n => (n === null || n === undefined) ? '—' : '$' + (n >= 1000 ? Math.round(n).toLocaleString() : n.toFixed(n < 10 ? 2 : 0));
+const pct0 = n => (n === null || n === undefined) ? '—' : Math.round(n) + '%';
+const pct1 = n => (n === null || n === undefined) ? '—' : (n < 10 ? n.toFixed(1) : Math.round(n)) + '%';
+const metricFmt = (m, v) => m === 'usd' ? money(v) : (m === 'messages' ? Math.round(v).toLocaleString() : fmt(v));
+
+function ago(iso) {
+  if (!iso) return '—';
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < 60) return 'just now';
+  if (s < 3600) return Math.round(s / 60) + ' min ago';
+  if (s < 86400) return Math.round(s / 3600) + ' h ago';
+  return Math.round(s / 86400) + ' d ago';
+}
+function until(iso) {
+  const s = (new Date(iso).getTime() - Date.now()) / 1000;
+  if (s <= 0) return 'now';
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.round(s % 3600 / 60);
+  if (d) return `${d}d ${h}h`;
+  if (h) return `${h}h ${m}m`;
+  return `${m}m`;
+}
+function when(iso) {
+  const d = new Date(iso), now = new Date();
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (d.toDateString() === now.toDateString()) return 'today ' + time;
+  return d.toLocaleDateString([], { weekday: 'short' }) + ' ' + time;
+}
+function deviceStatus(lastSeen) {
+  if (!lastSeen) return { cls: 'idle', text: 'Never reported' };
+  const s = (Date.now() - new Date(lastSeen).getTime()) / 1000;
+  if (s < 45 * 60) return { cls: 'good', text: 'Reporting' };
+  if (s < 86400) return { cls: 'warn', text: 'Late' };
+  return { cls: 'bad', text: 'Silent' };
+}
+function accountName(a) {
+  if (!a || !a.account_id) return 'Not linked to an account';
+  return a.email || a.name || ('Account ' + a.account_id.slice(0, 8));
+}
+
+// ----------------------------------------------------------------- tooltip
+const tip = document.getElementById('tip');
+function showTip(e, html) {
+  tip.innerHTML = html; tip.style.opacity = 1;
+  const r = tip.getBoundingClientRect();
+  let x = e.clientX + 14, y = e.clientY + 14;
+  if (x + r.width > innerWidth - 8) x = e.clientX - r.width - 14;
+  if (y + r.height > innerHeight - 8) y = e.clientY - r.height - 14;
+  tip.style.left = x + 'px'; tip.style.top = y + 'px';
+}
+const hideTip = () => { tip.style.opacity = 0; };
+
+function table(cols, rows, emptyText) {
+  if (!rows.length) return `<div class="empty-state">${esc(emptyText || 'Nothing in this range.')}</div>`;
+  let h = '<table><thead><tr>' + cols.map(c => `<th class="${c.l ? 'l' : ''}">${esc(c.h)}</th>`).join('') + '</tr></thead><tbody>';
+  for (const r of rows) h += '<tr>' + cols.map(c => `<td class="${c.l ? 'l' : ''} ${c.cls || ''}">${c.f(r)}</td>`).join('') + '</tr>';
+  return h + '</tbody></table>';
+}
+
+// ------------------------------------------------------------ plan limits
+function paceLine(w) {
+  if (w.expired) return `<div class="pace"><span class="dot idle"></span><span class="sec">Window reset ${esc(when(w.resets_at))}. Waiting for a new reading.</span></div>`;
+  if (w.projected_percent === undefined || w.projected_percent === null) {
+    return `<div class="pace"><span class="dot idle"></span><span class="sec">Too early in the window to project.</span></div>`;
+  }
+  const p = w.projected_percent;
+  if (p > 100) {
+    const start = new Date(w.window_start).getTime(), end = new Date(w.resets_at).getTime();
+    const hit = new Date(start + (end - start) * (100 / p));
+    return `<div class="pace"><span class="dot bad"></span><b style="color:var(--bad)">On pace to run out ${esc(when(hit.toISOString()))}</b>
+      <span class="muted">· ${until(w.resets_at)} before reset</span></div>`;
+  }
+  const cls = p > 90 ? 'warn' : 'good';
+  return `<div class="pace"><span class="dot ${cls}"></span><span>On pace for <b class="num">${pct0(p)}</b> at reset</span></div>`;
+}
+
+function limitBlock(w, big) {
+  const segs = (w.devices || []).filter(d => d.percent > 0.05);
+  const fill = segs.map(d => `<span style="width:${(d.percent / Math.max(w.percent, 0.0001) * 100).toFixed(3)}%;background:${STATE.colorOf[d.device_id] || cssv('--muted')}"
+      data-tip="${esc(d.label)}|${pct1(d.percent)} of limit|${Math.round(d.share * 100)}% of tokens"></span>`).join('')
+    || (w.untracked_percent ? '' : `<span style="width:100%;background:${cssv('--accent')}"></span>`);
+  const untracked = (w.untracked_percent || 0) > 0.05
+    ? `<span style="width:${(w.untracked_percent / Math.max(w.percent, 0.0001) * 100).toFixed(3)}%;background:${cssv('--line-strong')}"
+        data-tip="Not tracked|${pct1(w.untracked_percent)} of limit|computers without the agent, or claude.ai"></span>` : '';
+  const tick = (w.elapsed_fraction !== undefined && !w.expired)
+    ? `<div class="tick" style="left:calc(${(w.elapsed_fraction * 100).toFixed(2)}% - 1px)" data-tip="Time elapsed|${Math.round(w.elapsed_fraction * 100)}% of the window|"></div>` : '';
+  const stale = (Date.now() - new Date(w.captured_at).getTime()) > 6 * 3600 * 1000;
+  return `
+    <div>
+      <div class="limit-row">
+        <span class="lbl">${big ? 'Weekly limit' : '5-hour limit'}</span>
+        <span class="spacer"></span>
+        <span class="reset">${w.expired ? 'reset ' + esc(when(w.resets_at)) : 'resets ' + esc(when(w.resets_at)) + ' · in ' + until(w.resets_at)}</span>
+      </div>
+      <div class="limit-row" style="margin-top:2px">
+        <span class="${big ? 'big' : 'small'} num">${w.expired ? '—' : pct0(w.percent)}</span>
+        ${stale && !w.expired ? `<span class="chip warn">reading ${ago(w.captured_at)}</span>` : `<span class="muted" style="font-size:12px">as of ${ago(w.captured_at)}</span>`}
+      </div>
+      <div class="bar ${big ? '' : 'thin'}">
+        <div class="fill" style="width:${w.expired ? 0 : Math.min(w.percent, 100)}%">${fill}${untracked}</div>${tick}
+      </div>
+      ${big ? paceLine(w) + splitNote(w) : ''}
+    </div>`;
+}
+
+// How far the per-device split can be trusted, in plain words.
+// The measured split can only overstate tracked devices (other computers
+// may have been active in every gap between readings), so device figures
+// are "up to" and the untracked share is "at least".
+function splitNote(w) {
+  if (w.expired) return '';
+  const how = `For an exact split: enter a reading, work only on one laptop for 30-60 minutes, enter another
+    (or use Claude Code in a terminal, which records readings by itself).`;
+  if (w.method === 'measured') {
+    const u = w.untracked_percent || 0;
+    return `<div class="pace muted" style="display:block">Measured from ${w.intervals} gap${w.intervals === 1 ? '' : 's'} between readings.
+      ${u >= 0.5 ? `At least <b style="color:var(--text-2)">${pct1(u)}</b> came from computers without the agent (or claude.ai).` : 'Tracked devices explain all of it.'}
+      Device figures are upper limits. ${how}</div>`;
+  }
+  if (w.method === 'upper_bound') {
+    return `<div class="pace muted" style="display:block">Only one reading this week, so every device figure is an upper limit and
+      other computers can't be separated yet. ${how}</div>`;
+  }
+  return `<div class="pace muted" style="display:block">Not enough readings yet to separate other computers; this split assumes every
+    computer on the account runs the agent. ${how}</div>`;
+}
+
+function localInput(iso) {
+  // An ISO time as the value a datetime-local input expects, in local time.
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d)) return '';
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function readingForm(a) {
+  const id = esc(a.account_id);
+  // Reset times don't change within a window: pre-fill the known ones so a
+  // reading is just the percentages.
+  const known = k => { const w = a.windows && a.windows[k]; return w && !w.expired ? localInput(w.resets_at) : ''; };
+  return `<form class="reading" data-account="${id}">
+    <label>Weekly % used<input name="weekly_percent" type="number" min="0" max="100" step="1" required></label>
+    <label>Weekly resets at<input name="weekly_resets_at" type="datetime-local" required value="${known('weekly')}"></label>
+    <label>5-hour % used (optional)<input name="five_hour_percent" type="number" min="0" max="100" step="1"></label>
+    <label>5-hour resets at<input name="five_hour_resets_at" type="datetime-local" value="${known('5h')}"></label>
+    <div class="actions">
+      <button class="btn primary" type="submit">Save reading</button>
+      <button class="btn" type="button" data-cancel>Cancel</button>
+      <span class="err" data-err></span>
+    </div>
+  </form>`;
+}
+
+function renderAccounts(d, force) {
+  const host = document.getElementById('accounts');
+  if (STATE.editing && !force) return;     // a refresh never wipes a form someone is typing in
+  const accts = d.accounts || [];
+  if (!accts.length) {
+    host.innerHTML = `<div class="card empty-state" style="grid-column:1/-1"><b>No devices yet</b>
+      Install the agent on a computer that uses Claude Code. It appears here within 15 minutes.</div>`;
+    return;
+  }
+  const devById = Object.fromEntries((d.devices || []).map(x => [x.device_id, x]));
+  host.innerHTML = accts.map(a => {
+    const wk = a.windows && a.windows.weekly, h5 = a.windows && a.windows['5h'];
+    const linked = !!a.account_id;
+    const devs = a.devices || [];
+    // Device rows: each device's share of this account's weekly and 5-hour
+    // limit. Without a reading yet, the weekly column shows its share of the
+    // account's tokens this week instead, marked as such.
+    const live = w => w && !w.expired;
+    const weekTotal = devs.reduce((s, x) => s + (x.week_weighted || 0), 0);
+    const head = `<div class="devrow head"><span></span><span style="text-align:left">Device</span>
+      <span>${live(wk) ? 'Week' : 'Tokens'}</span><span>${live(h5) ? '5-hour' : ''}</span></div>`;
+    const rows = head + devs.slice(0, 8).map(x => {
+      const st = deviceStatus((devById[x.device_id] || {}).last_seen || x.last_seen);
+      const le = w => (w && (w.method === 'upper_bound' || w.method === 'measured')) ? '≤ ' : '';
+      const wkCell = live(wk) ? le(wk) + pct1(x.weekly_percent || 0)
+        : (weekTotal ? Math.round(x.week_weighted / weekTotal * 100) + '%' : '—');
+      const h5Cell = live(h5) ? le(h5) + pct1(x.five_hour_percent || 0) : '';
+      const tag = !linked ? '' : (x.current ? '' : '<span class="tag">now on another account</span>');
+      return `<div class="devrow ${STATE.device === x.device_id ? 'sel' : ''}"><span class="sw" style="background:${STATE.colorOf[x.device_id] || cssv('--muted')}"></span>
+        <span class="lab" title="${esc(x.label)} · ${esc(st.text)}"><span class="dot ${st.cls}" style="margin-right:6px"></span>${esc(x.label)}${tag}</span>
+        <span class="pct num">${wkCell}</span><span class="pct2 num">${h5Cell}</span></div>`;
+    }).join('') + (devs.length > 8 ? `<div class="muted" style="font-size:12px">and ${devs.length - 8} more</div>` : '')
+      + (((live(wk) && wk.untracked_percent >= 0.05) || (live(h5) && h5.untracked_percent >= 0.05))
+        ? `<div class="devrow" title="Usage the agent never saw: computers on this account without the agent, or claude.ai chat">
+            <span class="sw" style="background:${cssv('--line-strong')}"></span>
+            <span class="lab sec">Other computers (no agent)</span>
+            <span class="pct num">${live(wk) && wk.untracked_percent !== null ? '≥ ' + pct1(wk.untracked_percent) : '—'}</span>
+            <span class="pct2 num">${live(h5) && h5.untracked_percent !== null && h5.untracked_percent !== undefined ? '≥ ' + pct1(h5.untracked_percent) : ''}</span></div>` : '');
+
+    let body;
+    if (!linked) {
+      body = `<div class="empty-reading">These devices run an older agent that doesn't report its Claude account.
+        Reinstall the agent on them to link them and track their limits.</div>`;
+    } else if (STATE.editing === a.account_id) {
+      body = readingForm(a);
+    } else if (!wk && !h5) {
+      body = `<div class="empty-reading"><b>No limit reading yet.</b> Readings arrive automatically when someone on this account
+        uses Claude Code in a terminal (the desktop app doesn't expose them). Otherwise click <b>Enter reading</b> and copy the numbers from <code>/usage</code>.</div>`;
+    } else {
+      body = (wk ? limitBlock(wk, true) : '') + (h5 ? limitBlock(h5, false) : '');
+    }
+    return `<div class="card acct">
+      <div class="acct-head">
+        <span class="name" title="${esc(accountName(a))}">${esc(accountName(a))}</span>
+        ${a.plan ? `<span class="chip">${esc(String(a.plan).replace(/^default_claude_/, '').replace(/_/g, ' '))}</span>` : ''}
+      </div>
+      ${body}
+      ${devs.length ? `<div class="devlist">${rows}</div>` : ''}
+      ${linked ? `<div class="acct-foot"><span>${devs.length} device${devs.length === 1 ? '' : 's'}</span><span class="spacer"></span>
+        <button class="btn link" data-enter="${esc(a.account_id)}">Enter reading</button></div>` : ''}
+    </div>`;
+  }).join('');
+  bindTips(host);
+}
+
+// ------------------------------------------------------------- devices
+function captureText(r) {
+  if (!r.capture_at) return 'limits: not captured on this device';
+  if (r.capture_limits) return 'limits: captured ' + ago(r.capture_at);
+  return 'limits: Claude sends none (not Pro/Max?)';
+}
+function renderDevices(d) {
+  const host = document.getElementById('devices');
+  const devs = d.devices || [];
+  host.innerHTML = table([
+    { h: 'Device', l: 1, f: r => `<span class="status"><i class="dot" style="background:${STATE.colorOf[r.device_id]};border-radius:3px"></i>${esc(r.label)}</span><span class="sub">${esc(r.platform || '—')}</span>` },
+    { h: 'Signed in to', l: 1, f: r => r.account_email ? esc(r.account_email) : '<span class="muted">not linked</span>' },
+    { h: 'Limit used this week', l: 1, cls: 'limits-cell', f: r => (r.limits || []).length ? r.limits.map(x =>
+        `<div><span class="muted">${esc(x.email || 'account')}${x.current ? '' : ' (earlier)'}:</span>
+          <b class="num">${x.weekly_percent === null ? '—' : (x.weekly_method === 'upper_bound' || x.weekly_method === 'measured' ? '≤ ' : '') + pct1(x.weekly_percent)}</b> of week${x.account_weekly === null || x.account_weekly === undefined ? '' : ' <span class="muted">(account ' + pct0(x.account_weekly) + (x.account_untracked >= 0.5 ? ', ≥ ' + pct0(x.account_untracked) + ' untracked' : '') + ')</span>'}
+          · <b class="num">${x.five_hour_percent === null ? '—' : pct1(x.five_hour_percent)}</b> of 5h</div>`).join('')
+        : '<span class="muted">—</span>' },
+    { h: 'Messages', f: r => (r.week_msgs || 0).toLocaleString() },
+    { h: 'Tokens', f: r => fmt(r.week_fresh) },
+    { h: 'Status', l: 1, f: r => { const s = deviceStatus(r.last_seen);
+        return `<span class="status"><span class="dot ${s.cls}"></span>${s.text}</span><span class="sub">checked in ${ago(r.last_seen)} · ${captureText(r)}</span>`; } },
+  ], devs, 'No devices have reported yet.');
+}
+
+// ------------------------------------------------------------- usage
+function renderTiles(d) {
+  const t = d.totals || {};
+  const tile = (k, x) => `<div class="card tile"><div class="k">${k}</div>
+      <div class="v num">${x ? fmt(x.fresh) : '—'}</div>
+      <div class="n num">${x ? x.msgs.toLocaleString() : 0} messages · ${money(x ? x.usd : 0)}</div></div>`;
+  document.getElementById('tiles').innerHTML =
+    tile('Today', t.today) + tile('Yesterday', t.yesterday) + tile('Last 7 days', t.last_7d) + tile('Last 30 days', t.last_30d);
+}
+
+function renderDays(d) {
+  const host = document.getElementById('dayChart');
+  const days = fillDays(d.per_day || [], d.days);
+  const byDev = d.per_day_device || {};
+  const m = STATE.metric;
+  const devIds = [...new Set(Object.values(byDev).flatMap(o => Object.keys(o)))];
+  const label = id => ((d.devices || []).find(x => x.device_id === id) || {}).label || id;
+  devIds.sort((a, b) => Object.keys(STATE.colorOf).indexOf(a) - Object.keys(STATE.colorOf).indexOf(b));
+
+  document.getElementById('dayLegend').innerHTML = devIds.map(id =>
+    `<span><i style="background:${STATE.colorOf[id] || cssv('--muted')}"></i>${esc(label(id))}</span>`).join('');
+
+  if (!days.some(x => x.messages)) {
+    host.innerHTML = `<div class="empty-state"><b>No usage in this range</b>Try a longer range, or clear the filters.</div>`;
+    return;
+  }
+  const val = (o) => o ? (m === 'messages' ? o.messages : m === 'usd' ? o.usd : o.fresh) : 0;
+  const max = Math.max(...days.map(day => val(day)), 1);
+  const W = Math.max(host.clientWidth || 900, 320), H = 240;
+  const P = { t: 22, r: 6, b: 28, l: 52 };
+  const pw = W - P.l - P.r, ph = H - P.t - P.b;
+  const step = pw / days.length, bw = Math.max(Math.min(step * 0.62, 46), 3);
+  const y = v => P.t + ph - (v / max) * ph;
+  let g = '';
+  for (let i = 0; i <= 3; i++) {
+    const v = max * i / 3, yy = y(v);
+    g += `<line x1="${P.l}" y1="${yy}" x2="${W - P.r}" y2="${yy}" stroke="${cssv('--line')}"/>`;
+    g += `<text x="${P.l - 8}" y="${yy + 4}" text-anchor="end">${metricFmt(m, v)}</text>`;
+  }
+  const labelEvery = Math.ceil(days.length / Math.floor(pw / 46));
+  days.forEach((day, i) => {
+    const cx = P.l + (i + 0.5) * step, x = cx - bw / 2;
+    let acc = 0;
+    const parts = byDev[day.date] || {};
+    for (const id of devIds) {
+      const v = val(parts[id]);
+      if (v <= 0) continue;
+      const h = (v / max) * ph, yy = y(acc + v);
+      g += `<rect x="${x.toFixed(1)}" y="${yy.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(h - 1, 1).toFixed(1)}" rx="2"
+        fill="${STATE.colorOf[id] || cssv('--muted')}" data-day="${day.date}" data-dev="${esc(id)}"/>`;
+      acc += v;
+    }
+    if (i % labelEvery === 0) {
+      const dt = new Date(day.date + 'T12:00:00');
+      g += `<text x="${cx}" y="${H - 8}" text-anchor="middle">${dt.toLocaleDateString([], { month: 'short', day: 'numeric' })}</text>`;
+    }
+  });
+  g += `<line x1="${P.l}" y1="${P.t + ph}" x2="${W - P.r}" y2="${P.t + ph}" stroke="${cssv('--line-strong')}"/>`;
+  host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="Daily usage by device">${g}</svg>`;
+  host.querySelectorAll('rect').forEach(r => {
+    r.addEventListener('mousemove', e => {
+      const day = r.dataset.day, parts = byDev[day] || {};
+      const rows = devIds.filter(id => parts[id]).map(id =>
+        `<div class="r"><span>${id === r.dataset.dev ? '<b style="display:inline">' + esc(label(id)) + '</b>' : esc(label(id))}</span><span class="num">${metricFmt(m, val(parts[id]))}</span></div>`).join('');
+      const tot = days.find(x => x.date === day);
+      showTip(e, `<b>${new Date(day + 'T12:00:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}</b>${rows}
+        <div class="r" style="border-top:1px solid var(--line);margin-top:4px;padding-top:4px"><span>Total</span><span class="num">${metricFmt(m, val(tot))}</span></div>`);
+    });
+    r.addEventListener('mouseleave', hideTip);
+  });
+}
+
+function fillDays(days, n) {
+  // Every day in the range gets a slot, so quiet days show as gaps rather than vanishing.
+  const have = Object.fromEntries(days.map(x => [x.date, x]));
+  const out = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const dt = new Date(); dt.setDate(dt.getDate() - i);
+    const k = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+    out.push(have[k] || { date: k, messages: 0, fresh: 0, usd: 0 });
+  }
+  return out;
+}
+
+function renderTables(d) {
+  const range = `last ${d.days} days`;
+  document.getElementById('projRange').textContent = range;
+  document.getElementById('modelRange').textContent = range;
+  document.getElementById('projects').innerHTML = table([
+    { h: 'Project', l: 1, f: r => `${esc(r.name)}<span class="sub">${r.devices} device${r.devices === 1 ? '' : 's'} · last used ${ago(r.last_used)}</span>` },
+    { h: 'Messages', f: r => (r.msgs || 0).toLocaleString() },
+    { h: 'Tokens', f: r => fmt(r.fresh) },
+    { h: 'API-equiv. $', f: r => money(r.usd) },
+  ], d.per_project || [], 'No projects in this range.');
+  document.getElementById('models').innerHTML = table([
+    { h: 'Model', l: 1, f: r => esc(r.model || '—') },
+    { h: 'Messages', f: r => (r.msgs || 0).toLocaleString() },
+    { h: 'Tokens', f: r => fmt(r.fresh) },
+    { h: 'Output', f: r => fmt(r.outp) },
+    { h: 'API-equiv. $', f: r => money(r.usd) },
+  ], d.per_model || [], 'No models in this range.');
+}
+
+// --------------------------------------------------------------- filters
+function syncFilters(d) {
+  const accSel = document.getElementById('accountSelect'), devSel = document.getElementById('deviceSelect');
+  const accts = d.accounts || [];
+  accSel.innerHTML = '<option value="">All accounts</option>' + accts.map(a =>
+    `<option value="${a.account_id ? esc(a.account_id) : 'none'}">${esc(accountName(a))}</option>`).join('');
+  const devs = (d.devices || []).filter(x => !STATE.account
+    || (STATE.account === 'none' ? !x.account_id : x.account_id === STATE.account));
+  devSel.innerHTML = '<option value="">All devices</option>' + devs.map(x =>
+    `<option value="${esc(x.device_id)}">${esc(x.label)}</option>`).join('');
+  accSel.value = STATE.account; devSel.value = STATE.device;
+  document.querySelectorAll('#rangeSeg button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.days === STATE.days));
+  document.querySelectorAll('#metricSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.metric === STATE.metric));
+  const parts = [];
+  if (STATE.account) parts.push(accSel.options[accSel.selectedIndex]?.text || 'account');
+  if (STATE.device) parts.push(devSel.options[devSel.selectedIndex]?.text || 'device');
+  document.getElementById('scopeLabel').textContent = parts.length ? 'filtered to ' + parts.join(' · ') : 'all accounts and devices';
+}
+function save(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+
+// ------------------------------------------------------------------ load
+let inflight = false;
+async function load() {
+  if (inflight) return;
+  inflight = true;
+  const tz = -new Date().getTimezoneOffset();
+  const q = `/api/overview?tz=${tz}&days=${STATE.days}` +
+    (STATE.device ? '&device=' + encodeURIComponent(STATE.device) : '') +
+    (STATE.account ? '&account=' + encodeURIComponent(STATE.account) : '');
+  try {
+    const res = await fetch(q);
+    if (!res.ok) throw new Error('server returned ' + res.status);
+    const d = await res.json();
+    // A remembered filter for a device or account that's gone would show an
+    // empty dashboard with no visible cause; drop it and refetch.
+    const devOk = !STATE.device || (d.devices || []).some(x => x.device_id === STATE.device);
+    const accOk = !STATE.account || (d.accounts || []).some(a => (a.account_id || 'none') === STATE.account);
+    if (!devOk || !accOk) {
+      if (!devOk) { STATE.device = ''; save('cum.device', ''); }
+      if (!accOk) { STATE.account = ''; save('cum.account', ''); }
+      inflight = false;
+      return load();
+    }
+    STATE.data = d;
+    STATE.colorOf = {};
+    (d.devices || []).forEach((x, i) => { STATE.colorOf[x.device_id] = i < DEV_COLORS.length ? cssv(DEV_COLORS[i]) : cssv('--muted'); });
+    document.getElementById('errorBanner').hidden = true;
+    const nAcc = (d.accounts || []).filter(a => a.account_id).length, nDev = (d.devices || []).length;
+    document.getElementById('meta').textContent =
+      `${nAcc} account${nAcc === 1 ? '' : 's'} · ${nDev} device${nDev === 1 ? '' : 's'} · updated ${new Date(d.generated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · refreshes every 2 min`;
+    render();
+  } catch (e) {
+    document.getElementById('errorText').textContent = STATE.data
+      ? `Couldn't refresh (${e.message}). Showing data from ${ago(STATE.data.generated_at)}.`
+      : `Couldn't load the dashboard (${e.message}).`;
+    document.getElementById('errorBanner').hidden = false;
+  } finally {
+    inflight = false;
+  }
+}
+function render() {
+  const d = STATE.data;
+  if (!d) return;
+  syncFilters(d); renderAccounts(d); renderDevices(d); renderTiles(d); renderDays(d); renderTables(d);
+}
+
+function bindTips(root) {
+  root.querySelectorAll('[data-tip]').forEach(el => {
+    el.addEventListener('mousemove', e => {
+      const [a, b, c] = el.dataset.tip.split('|');
+      showTip(e, `<b>${esc(a)}</b><div>${esc(b)}</div>${c ? `<div class="muted">${esc(c)}</div>` : ''}`);
+    });
+    el.addEventListener('mouseleave', hideTip);
+  });
+}
+
+// ---------------------------------------------------------------- events
+document.getElementById('accountSelect').addEventListener('change', e => {
+  STATE.account = e.target.value; STATE.device = ''; save('cum.account', STATE.account); save('cum.device', ''); load();
+});
+document.getElementById('deviceSelect').addEventListener('change', e => {
+  STATE.device = e.target.value; save('cum.device', STATE.device); load();
+});
+document.querySelectorAll('#rangeSeg button').forEach(b => b.addEventListener('click', () => {
+  STATE.days = +b.dataset.days; save('cum.days', STATE.days); load();
+}));
+document.querySelectorAll('#metricSeg button').forEach(b => b.addEventListener('click', () => {
+  STATE.metric = b.dataset.metric; save('cum.metric', STATE.metric); render();
+}));
+document.getElementById('retryBtn').addEventListener('click', load);
+
+const accountsEl = document.getElementById('accounts');
+accountsEl.addEventListener('click', e => {
+  const enter = e.target.closest('[data-enter]');
+  if (enter) {
+    STATE.editing = enter.dataset.enter;
+    renderAccounts(STATE.data, true);
+    const input = accountsEl.querySelector('form.reading input[name="weekly_percent"]');
+    if (input) input.focus();
+    return;
+  }
+  if (e.target.closest('[data-cancel]')) { STATE.editing = null; renderAccounts(STATE.data, true); }
+});
+accountsEl.addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target, err = f.querySelector('[data-err]'), btn = f.querySelector('button[type="submit"]');
+  const val = n => f.elements[n].value;
+  const iso = v => v ? new Date(v).toISOString() : null;
+  const body = {
+    account_id: f.dataset.account,
+    weekly_percent: val('weekly_percent'), weekly_resets_at: iso(val('weekly_resets_at')),
+    five_hour_percent: val('five_hour_percent'), five_hour_resets_at: iso(val('five_hour_resets_at')),
+  };
+  btn.disabled = true; err.textContent = 'Saving…';
+  try {
+    const res = await fetch('/api/manual-limit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(out.error || 'server returned ' + res.status);
+    STATE.editing = null;
+    await load();
+  } catch (ex) {
+    err.textContent = ex.message; btn.disabled = false;
+  }
+});
+
+addEventListener('resize', () => { if (STATE.data) renderDays(STATE.data); });
+load();
+setInterval(() => { if (!document.hidden) load(); }, 120000);
+</script>
+</body>
+</html>
