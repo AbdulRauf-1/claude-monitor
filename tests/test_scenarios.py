@@ -108,7 +108,10 @@ class TestOwnPace(unittest.TestCase):
     def test_outside_use_keeps_pace_after_the_reading(self):
         w = self.case(986.0, 127.0)
         self.assertTrue(w["own_rate"])
-        self.assertAlmostEqual(w["account_now_at_least"], 25.0 + 127.0 * 25.0 / 986.0, delta=0.05)    # ~28.2%
+        # its own pace ($39.4 a point, 1.45x the plan's) - at most OWN_RATE_CAP x the plan's (1.25 since 2026-12-01)
+        pace = min(25.0 / 986.0, engine.OWN_RATE_CAP * 100.0 / w["budget"])
+        self.assertAlmostEqual(w["account_now_at_least"], 25.0 + 127.0 * pace, delta=0.05)    # ~27.8% (28.2% uncapped)
+        self.assertGreater(w["account_now_at_least"], 25.0 + 127.0 * 100.0 / w["budget"] + 0.3)   # still ahead of the plan pace
         for d in w["devices"]:
             self.assertAlmostEqual(d["percent"], 100.0 * d["units"] / w["budget"], delta=1e-6)   # laptops: plan budget only
 

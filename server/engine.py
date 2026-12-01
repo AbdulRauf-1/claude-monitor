@@ -836,7 +836,12 @@ def _fit(accounts, readings, usage, since, budget_override, floor_usage=None):
 # uncapped, a shared account's pace ran up to 22-50 points past its next real
 # reading (claude-lime, 2026-10-30; back-test of 93 steps: at most 1.5x had the
 # smallest error and ran 5+ points ahead 3 times instead of 6).
-OWN_RATE_CAP = 1.5
+# 2026-12-01: 1.25x - since the budget is learned right (v4.62) the account's own
+# pace needs less room. Back-test on the live data, 26 moments Claude gave a new
+# reading (avg 11 points after the one before): 1.5x missed by 2.3 on average
+# (+1.0 bias, worst +9.0, 3 misses over 5 points high), 1.25x by 1.8 (+0.2, worst
+# -5.8 / +3.8, none over 5 high), 1.0x by 1.9 (-1.0, worst -7.3).
+OWN_RATE_CAP = 1.25
 OWN_LOW_STEPS = 3
 OWN_LOW_SPREAD = 1.35
 # A week that ended without a newer reading is carried forward on its weekly

@@ -1257,6 +1257,13 @@ def main():
              (round(tl66, 2), w66.get("not_tracked_percent"), len(h66)))
         step("S66 the Not tracked page answers", page("/not-tracked/" + id60)[0] == 200)
 
+        # S68 (2026-12-01) the account card can say which laptop's Claude icon brings a reading: a real agent
+        # reports what it sees of the desktop app's record (app, file, latest entry) with the laptop
+        d68 = next((d for d in srv.state()["devices"] if d["device_id"] == l60.device_id(srv)), {}) or {}
+        g68 = d68.get("desktop") or {}
+        step("S68 a real agent reports the desktop app's record (app, file, latest entry) for the card's hint",
+             g68.get("app") is True and g68.get("file") is True and bool(g68.get("latest")), {k: g68.get(k) for k in ("app", "file", "latest")})
+
         # S61 a real laptop whose setup name is a person's full name: shown under that name, on its account
         l61 = Laptop(scratch, "Nadine Keller", srv)
         l61.sign_in("team")

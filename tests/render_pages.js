@@ -532,6 +532,26 @@ ok(!(html['Overview'] || '').includes('class="card health') && (!state.health ||
        '5-hour window without a reading: its not-tracked part says it is estimated');
   }
 }
+// 2026-12-01: a new week with no reading from Claude says since when, and which laptop can give one
+{
+  vm.runInContext('S.data = JSON.parse(JSON.stringify(__state)); S.pages = {}; S.open = new Set()', Object.assign(ctx, { __state: state }));
+  if (vm.runInContext('!!(S.data.accounts[0] && S.data.devices[0])', ctx)) {
+    vm.runInContext(`(() => {
+      const a = S.data.accounts[0], d = S.data.devices[0], H = 36e5, n = Date.now();
+      Object.assign(a.weekly, { reported: null, reported_at: null, tracked_percent: 12, over_limit: false, near_limit: false,
+        window_known: true, window_start: new Date(n - 26 * H).toISOString(), resets_at: new Date(n + 142 * H).toISOString(),
+        last_week: { percent: 90, at: new Date(n - 27 * H).toISOString() } });
+      Object.assign(d, { account_now: a.account_id, label: 'Sara Malik', desktop: { app: true, file: true, latest: new Date(n - 8 * 24 * H).toISOString() } });
+    })()`, ctx);
+    const card = vm.runInContext('acctCard(S.data.accounts[0], S.data.devices)', ctx);
+    ok(!card.includes('new week · from every message') && /estimated · (reset .* ago, no reading since|no reading this week)/.test(card),
+       'No reading this week: the card says since when (like "exact X% N ago" on the others)');
+    ok(card.includes('open the Claude icon next to the clock on Sara Malik'), 'No reading this week: the card names the laptop whose Claude icon brings a reading');
+    displayRules('No reading this week (account card)', card, {});
+    vm.runInContext('S.data.accounts[0].weekly.reported = 40; S.data.accounts[0].weekly.reported_at = new Date().toISOString()', ctx);
+    ok(!vm.runInContext('acctCard(S.data.accounts[0], S.data.devices)', ctx).includes('open the Claude icon'), 'With a reading from Claude: no hint');
+  }
+}
 // 2026-11-25: two laptops with the same name - told apart by the computer; the unused one says since when
 {
   vm.runInContext('S.data = JSON.parse(JSON.stringify(__state)); S.pages = {}; S.open = new Set()', Object.assign(ctx, { __state: state }));

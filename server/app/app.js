@@ -181,7 +181,8 @@ function shortNote(w) {
   if (w.near_limit) return 'near the limit · exact ' + pct(w.reported) + ' ' + ago(w.reported_at);
   if (grown(w) !== null) return 'exact ' + pct(w.reported) + ' ' + ago(w.reported_at);
   if (w.reported !== null && w.reported !== undefined) return 'exact · ' + ago(w.reported_at);
-  if (w.tracked_percent > 0) return newWeek(w) ? 'new week · from every message' : 'from every message';
+  // (2026-12-01) say since when there is no reading from Claude, like the others say when theirs was
+  if (w.tracked_percent > 0) return newWeek(w) ? 'estimated · reset ' + resetAgo(newWeek(w)) + ', no reading since' : 'estimated · no reading this week';
   if (newWeek(w) && !(w.tracked_units > 0)) return 'new week · nobody used it yet';
   return 'no reading yet';
 }
@@ -710,11 +711,26 @@ function acctCard(a, devs, off) {
       <div class="afig"><b class="num"${w.over_limit ? ' style="color:var(--bad)"' : ''}>${f.text}</b><small title="${esc(f.note)}">${esc(shortNote(w))}</small></div></div>
     <div class="ameta">${resets}${five}</div>
     ${newWeek(w) ? `<div class="ameta">${newWeekChip(w)}${lastWeekText(newWeek(w)) ? `<span>${esc(lastWeekText(newWeek(w)))}</span>` : ''}</div>` : ''}
+    ${noReadingHint(a, devs)}
     ${fableChip(a)}
     ${accBar(a)}
     ${rows.length ? `<ul class="lap-list">${first.map(li).join('')}</ul>${more}` : '<p class="small">No laptop with the monitor used it this week.</p>'}
     <div class="afoot">${nt}<span class="spacer"></span>${(a.models || []).length ? `<span class="mbar" title="${esc((a.models || []).map(m => m.model + ' ' + share(m.share)).join(' · '))}">${modelBar(a.models)}</span>` : ''}</div>
   </article>`;
+}
+
+// (2026-12-01) no reading from Claude this week: which laptop can give one. The desktop app checks the
+// account's % by itself only for a day after its icon next to the clock was opened (Anthropic's setting);
+// opening it on a laptop signed in to the account brings a reading within minutes.
+function noReadingHint(a, devs) {
+  const w = a.weekly || {};
+  if (w.reported !== null && w.reported !== undefined || !(w.tracked_percent > 0)) return '';
+  const now = devs.filter(d => d.account_now === a.account_id && d.desktop && d.desktop.app && d.desktop.file);
+  const stale = now.filter(d => !d.desktop.latest || Date.now() - Date.parse(d.desktop.latest) > 2 * 3600e3);
+  const names = (stale.length ? stale : now).map(d => devName(d.device_id)).slice(0, 2);
+  const txt = names.length ? `To get Claude's exact %, open the Claude icon next to the clock on ${names.join(' or ')}`
+    : "Claude's exact % arrives when a laptop signed in to it opens the Claude desktop app";
+  return `<div class="ameta"><span class="muted" title="The desktop app checks the account's % by itself only for a day after its icon next to the clock was opened">${esc(txt)}</span></div>`;
 }
 
 function pageMyUsage() {
