@@ -274,7 +274,7 @@ def _fold_removed(w, hidden):
         return w
     keep = [d for d in w["devices"] if d["device_id"] not in hidden]
     merged = {"device_id": REMOVED}
-    for k in ("units", "percent", "share_of_tracked", "share_of_account", "beyond_units", "beyond_percent"):
+    for k in ("units", "percent", "share_of_tracked", "share_of_account", "beyond_units", "beyond_percent", "percent_low"):
         vals = [d.get(k) for d in gone]
         merged[k] = None if any(v is None for v in vals) else sum(vals)
     if merged.get("share_of_account") is not None:
@@ -1021,7 +1021,7 @@ def link_device(conn, token):
 
 _ME_WEEK = ("status", "confidence", "tier", "tier_source", "window_known", "window_start", "resets_at", "reported", "reported_at",
             "reported_source",
-            "account_now_at_least", "over_limit", "limit_hit_at", "early_reset", "near_limit", "budget_own")
+            "account_now_at_least", "over_limit", "limit_hit_at", "early_reset", "near_limit", "budget_own", "range_low")
 
 
 def me(conn, token):
@@ -1054,7 +1054,8 @@ def me(conn, token):
             "tier": a["tier"], "tier_source": a["tier_source"], "tier_at_least": a["tier_at_least"],
             "weekly": dict({k: w.get(k) for k in _ME_WEEK},
                            percent=mw.get("percent") if mw else (None if w.get("status") == "not_measured" else 0.0),
-                           share_of_account=mw.get("share_of_account"), beyond_percent=mw.get("beyond_percent")),
+                           share_of_account=mw.get("share_of_account"), beyond_percent=mw.get("beyond_percent"),
+                           percent_low=mw.get("percent_low")),
             "five_hour": {"percent": mh.get("percent") if mh else None, "reported": h.get("reported"),
                           "resets_at": h.get("resets_at"), "status": h.get("status"),
                           "over_limit": h.get("over_limit")},

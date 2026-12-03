@@ -842,6 +842,9 @@ def _fit(accounts, readings, usage, since, budget_override, floor_usage=None):
 # (+1.0 bias, worst +9.0, 3 misses over 5 points high), 1.25x by 1.8 (+0.2, worst
 # -5.8 / +3.8, none over 5 high), 1.0x by 1.9 (-1.0, worst -7.3).
 OWN_RATE_CAP = 1.25
+# A week without a reading from Claude: the account's limit may be this much bigger than
+# its plan's average (indigo 2026-12-02: 1.22x), so its laptops' figures show as a range.
+RANGE_SPAN = 1.25
 OWN_LOW_STEPS = 3
 OWN_LOW_SPREAD = 1.35
 # A week that ended without a newer reading is carried forward on its weekly
@@ -1109,6 +1112,16 @@ def _account_window(now, aid, kind, win, usage, fit, tier, all_gaps=None, measur
                                  if (d["percent"] is not None and acct_now) else None)
         if d["percent"] is not None:
             d["percent"] = min(d["percent"], 100.0)
+    # No reading from Claude this week (2026-12-02, indigo: 49% shown all night, Claude's
+    # first reading 41%): the laptops' figures are a range - the low end is the same use
+    # against a limit RANGE_SPAN x the plan's average (in 35 days of new weeks Claude's
+    # first reading was never below it; use outside the monitor only adds to it).
+    out["range_low"] = None
+    if (kind == "weekly" and out["reported"] is None and not out["over_limit"]
+            and (out["tracked_percent"] or 0.0) > 0):
+        out["range_low"] = min(out["tracked_percent"], 100.0) / RANGE_SPAN
+        for d in out["devices"]:
+            d["percent_low"] = d["percent"] / RANGE_SPAN if d["percent"] is not None else None
     return out
 
 

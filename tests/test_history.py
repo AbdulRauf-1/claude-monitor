@@ -221,5 +221,23 @@ class TestBuilder(unittest.TestCase):
             shutil.rmtree(d, ignore_errors=True)
 
 
+
+class TestThisWeekRange(unittest.TestCase):
+    """History's this week shows the same range as the other pages when Claude hasn't read it (2026-12-02)."""
+
+    def test_range_passed_on(self):
+        now = datetime(2026, 12, 2, 6, 0, tzinfo=timezone.utc)
+        w = {"devices": [{"device_id": "d1", "percent": 49.3, "percent_low": 39.44}], "account_now_at_least": None,
+             "reported": None, "tracked_percent": 49.3, "range_low": 39.44, "window_known": True,
+             "resets_at": now + timedelta(days=5), "not_tracked_percent": None, "over_limit": False}
+        cw = history._current_week({"tier": "max5"}, w, now - timedelta(days=2), now, {"d1": 10})
+        self.assertEqual(cw["range_low"], 39.44)
+        self.assertEqual(cw["devices"][0]["percent_low"], 39.44)
+        w2 = dict(w, reported=41.0, range_low=None, devices=[{"device_id": "d1", "percent": 41.0}])
+        cw2 = history._current_week({"tier": "max5"}, w2, now - timedelta(days=2), now, {"d1": 10})
+        self.assertIsNone(cw2["range_low"])
+        self.assertIsNone(cw2["devices"][0]["percent_low"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -94,5 +94,29 @@ class TestPooledBudget(unittest.TestCase):
         self.assertIsNotNone(r["fits"]["weekly"].budget)
 
 
+class TestNoReadingRange(unittest.TestCase):
+    """A week Claude hasn't read yet (indigo, 2026-12-02: 49% shown all night, Claude's first
+    reading 41%): the laptops' figures are a range, the low end against a limit 25% bigger."""
+
+    def test_a_week_without_a_reading_is_a_range(self):
+        ev, rd, a = account("p1", "pro", 1800)
+        t0 = START + timedelta(days=7)
+        ev = ev + [engine.Event("lap-p1", "p1", t0 + H * k + H / 2, 10.0) for k in range(20)]
+        r = engine.compute(t0 + H * 20, {"p1": a, "p2": account("p2", "pro", 1800, rate=8)[2]},
+                           ev + account("p2", "pro", 1800, rate=8)[0], rd + account("p2", "pro", 1800, rate=8)[1])
+        w = r["accounts"]["p1"]["weekly"]
+        self.assertIsNone(w["reported"])
+        self.assertAlmostEqual(w["range_low"], w["tracked_percent"] / engine.RANGE_SPAN)
+        d = w["devices"][0]
+        self.assertAlmostEqual(d["percent_low"], d["percent"] / engine.RANGE_SPAN)
+
+    def test_with_a_reading_one_figure(self):
+        r = run(account("p1", "pro", 1800), account("p2", "pro", 1800, rate=8))
+        w = r["accounts"]["p1"]["weekly"]
+        self.assertIsNotNone(w["reported"])
+        self.assertIsNone(w["range_low"])
+        self.assertNotIn("percent_low", w["devices"][0])
+
+
 if __name__ == "__main__":
     unittest.main()

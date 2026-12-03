@@ -21,6 +21,13 @@ function pct(n, signed) {
   if (n > 0 && n < 0.1) return (signed ? '+' : '') + '<0.1%';
   return (signed && n > 0 ? '+' : '') + v + '%';
 }
+// A week without a reading from Claude (2026-12-02, indigo: 49% shown all night, Claude's first reading 41%):
+// the laptops' figures are a range, "41–49%" - the low end is the same use against a limit 25% bigger.
+const pctRange = (lo, hi) => lo === null || lo === undefined || hi === null || hi === undefined || hi - lo < 0.05 ? pct(hi)
+  : pct(lo).replace('%', '') + '–' + pct(hi);
+const lapPct = d => d && d.percent_low !== null && d.percent_low !== undefined ? pctRange(d.percent_low, d.percent) : pct(d && d.percent);
+const hasRange = w => !!w && w.range_low !== null && w.range_low !== undefined;
+const RANGE_LINE = 'From the monitored laptops; use outside the monitor (chat, others) comes on top';
 const money = n => n === null || n === undefined ? '—' : '$' + (n >= 100 ? Math.round(n).toLocaleString() : n.toFixed(2));
 // $ only where a column says "API-equivalent" (and the plan budget itself)
 const usd = n => `<span class="usd">${money(n)}</span>`;
@@ -168,6 +175,8 @@ function acctFigure(w) {
   if (g !== null) return { text: '≈ ' + pct(g), note: 'estimated from every message · ' + src, value: g };
   if (w.reported !== null && w.reported !== undefined) return { text: pct(w.reported), exact: true,
     note: (w.reported_source === 'desktop' ? 'exact, desktop app ' : 'exact, from /usage ') + ago(w.reported_at), value: w.reported };
+  if (hasRange(w) && w.tracked_percent > 0)
+    return { text: pctRange(w.range_low, w.tracked_percent), range: true, note: 'estimated from the monitored laptops: Claude hasn\'t read this account since its week reset, and its limit can be up to 25% bigger than its plan\'s average; use outside the monitor (Claude chat, laptops without it) comes on top', value: w.tracked_percent };
   if (w.tracked_percent !== null && w.tracked_percent !== undefined && w.tracked_percent > 0)
     return { text: '≈ ' + pct(w.tracked_percent), note: 'estimated from every message (no exact reading this week yet)', value: w.tracked_percent };
   // just reset and nobody has used it since: the new week is at 0%
@@ -555,7 +564,7 @@ function pageOverview() {
       const used = x && x.weekly && x.weekly.units ? `<span class="muted" title="Used, but the account's plan isn't known yet, so no %">${num(tok)} tokens</span>` : '';
       return `<td class="r">${used || (now ? '' : '<span class="muted">·</span>')}${now ? ' <span class="chip accent">now</span>' : ''}</td>`;
     }
-    return `<td class="r"><b>${(a.weekly.confidence === 'low' ? '≤' : '') + pct(v)}</b>${now ? ' <span class="chip accent">now</span>' : ''}</td>`;
+    return `<td class="r"><b>${x.weekly.percent_low !== null && x.weekly.percent_low !== undefined ? lapPct(x.weekly) : (a.weekly.confidence === 'low' ? '≤' : '') + pct(v)}</b>${now ? ' <span class="chip accent">now</span>' : ''}</td>`;
   };
   const lapRows = devs.map(d => { const st = status(d.status); return `<tr class="click" data-href="/laptops/${encodeURIComponent(d.device_id)}">
       <td><i class="sw" style="background:${colorOf(d.device_id)}"></i> <a href="/laptops/${encodeURIComponent(d.device_id)}" data-link>${esc(d.label)}</a><span class="sub"><span class="dot ${st[0]}"></span> ${esc(st[1])} · ${esc(ago(d.last_seen))}</span></td>
@@ -564,7 +573,7 @@ function pageOverview() {
   const removed = cols.some(a => (a.weekly.devices || []).some(x => x.device_id === REMOVED));
   const matrix = cols.length ? `<div class="tablewrap"><table class="matrix"><thead><tr><th>Laptop</th>${cols.map(a => `<th class="r" style="white-space:normal;min-width:72px" title="${esc(a.name)}"><a href="/accounts/${encodeURIComponent(a.account_id)}" data-link>${esc(a.name.split('@')[0])}</a></th>`).join('')}</tr></thead>
       <tbody>${lapRows}
-      ${removed ? extra('Removed laptops', a => { const x = (a.weekly.devices || []).find(z => z.device_id === REMOVED); return x ? pct(x.percent) : '·'; }) : ''}
+      ${removed ? extra('Removed laptops', a => { const x = (a.weekly.devices || []).find(z => z.device_id === REMOVED); return x ? lapPct(x) : '·'; }) : ''}
       ${extra('Not tracked (Claude chat, claude.ai, phones, laptops without the monitor)', a => a.weekly.not_tracked_percent >= 0.05 ? '≥ ' + pct(a.weekly.not_tracked_percent) : '·')}
       <tr class="total"><td><b>Whole account</b></td>${cols.map(a => `<td class="r"><b>${acctFigure(a.weekly).text}</b></td>`).join('')}</tr></tbody></table></div>
       <p class="small">Each cell: that laptop's share of that account's weekly limit this week ("≤" = upper estimate; "tokens" = used, but the account's plan isn't known yet, so no %). "now" marks the account a laptop is signed in to.</p>` : '<p class="small">No usage this week yet.</p>';
@@ -686,7 +695,7 @@ function weekLines(used) {
 const CARD_LAPTOPS = 4;
 function acctCard(a, devs, off) {
   const w = a.weekly, f = acctFigure(w), id = a.account_id;
-  const rows = (w.devices || []).map(d => ({ id: d.device_id, pct: d.percent, now: (dev(d.device_id) || {}).account_now === id }));
+  const rows = (w.devices || []).map(d => ({ id: d.device_id, pct: d.percent, lo: d.percent_low, now: (dev(d.device_id) || {}).account_now === id }));
   for (const d of devs) if (d.account_now === id && !rows.some(r => r.id === d.device_id)) rows.push({ id: d.device_id, pct: null, now: true });
   rows.sort((p, q) => (q.pct ?? -1) - (p.pct ?? -1) || q.now - p.now);
   const low = w.confidence === 'low';
@@ -697,7 +706,7 @@ function acctCard(a, devs, off) {
     // two laptops with the same name, this one unused this week: say since when (2026-11-25)
     const idle = D && D.twin && (r.pct === null || r.pct === undefined) && D.last_message ? `<span class="muted small" title="${esc(when(D.last_message))}"> · last used ${esc(ago(D.last_message))}</span>` : '';
     return `<li><i class="sw" style="background:${colorOf(r.id)}"></i>${name}${idle}${r.now ? `<span class="dot ${st[0]}" title="${esc(st[1])}"></span><span class="chip accent" title="signed in to this account now">now</span>` : ''}
-      <span class="v">${r.pct === null || r.pct === undefined ? '<span class="muted" title="Signed in, no use this week">—</span>' : (low && !pct(r.pct).startsWith('<') ? '≤' : '') + pct(r.pct)}</span></li>`;
+      <span class="v">${r.pct === null || r.pct === undefined ? '<span class="muted" title="Signed in, no use this week">—</span>' : r.lo !== null && r.lo !== undefined ? pctRange(r.lo, r.pct) : (low && !pct(r.pct).startsWith('<') ? '≤' : '') + pct(r.pct)}</span></li>`;
   };
   const first = rows.slice(0, CARD_LAPTOPS), rest = rows.slice(CARD_LAPTOPS);
   const more = rest.length ? `<details data-acct="${esc(id)}"${S.open.has(id) ? ' open' : ''}><summary><span class="more">+${rest.length} more laptop${rest.length === 1 ? '' : 's'}</span><span class="less">Show fewer</span></summary>
@@ -711,6 +720,7 @@ function acctCard(a, devs, off) {
       <div class="afig"><b class="num"${w.over_limit ? ' style="color:var(--bad)"' : ''}>${f.text}</b><small title="${esc(f.note)}">${esc(shortNote(w))}</small></div></div>
     <div class="ameta">${resets}${five}</div>
     ${newWeek(w) ? `<div class="ameta">${newWeekChip(w)}${lastWeekText(newWeek(w)) ? `<span>${esc(lastWeekText(newWeek(w)))}</span>` : ''}</div>` : ''}
+    ${f.range ? `<div class="ameta range-line"><span class="muted" title="${esc(f.note)}">${esc(RANGE_LINE)}</span></div>` : ''}
     ${noReadingHint(a, devs)}
     ${fableChip(a)}
     ${accBar(a)}
@@ -763,7 +773,8 @@ function myHero(lap, ids) {
   const now = lap.account_now ? acct(lap.account_now) : null;
   const main = now || (ids[0] ? acct(ids[0]) : null);
   const st = status(lap.status);
-  const part = main ? ((main.weekly.devices || []).find(x => x.device_id === lap.device_id) || {}).percent : null;
+  const partD = main ? ((main.weekly.devices || []).find(x => x.device_id === lap.device_id) || {}) : {};
+  const part = partD.percent;
   const fig = main ? acctFigure(main.weekly) : null;
   const f5 = fiveNow(lap)[0];
   const week = (lap.hourly || []).filter(h => Date.now() - new Date(h[0]) < 7 * 864e5);
@@ -775,7 +786,7 @@ function myHero(lap, ids) {
       <div><h2>${hello}, ${esc(person.split(/\s+/)[0])}</h2>
       <span class="small" style="margin:0">${esc(lap.label)} · ${now ? `signed in to <b>${esc(now.name)}</b> now` : 'not signed in to Claude now'} · <span class="dot ${st[0]}"></span> ${esc(st[1].toLowerCase())}, ${esc(ago(lap.last_seen))}</span></div></div>
     <div class="mytiles">
-      ${tile('Your part of the week', part === null || part === undefined ? '—' : pct(part), main ? 'of ' + esc(main.name.split('@')[0]) + "'s weekly limit" : '')}
+      ${tile('Your part of the week', part === null || part === undefined ? '—' : lapPct(partD), main ? 'of ' + esc(main.name.split('@')[0]) + "'s weekly limit" : '')}
       ${tile('Whole account', fig ? fig.text : '—', r ? (r.now ? 'resetting now' : 'resets in ' + esc(r.text)) : 'reset not known yet')}
       ${tile('5-hour now', f5 ? fivePct(f5) : '—', f5 ? (f5.no_limit ? 'Ultra' : 'resets in ' + esc(until(f5.end))) : 'no window open')}
       ${tile('This week', msgs.toLocaleString(), `messages · ${days} active day${days === 1 ? '' : 's'}`)}
@@ -837,7 +848,8 @@ function usageCard(a, me) {
         : `The whole account is at <b>${pct(w.reported)}</b> (everyone, from /usage ${ago(w.reported_at)})`) +
       (mine && mine.share_of_account !== null && mine.share_of_account !== undefined ? ` - this laptop is <b>${r0(mine.share_of_account * 100)}%</b> of what it used.` : '.'));
   } else lines.push(`No % from /usage for this account this week yet.` +
-      (w.tracked_percent > 0 ? ` From the monitored laptops alone it is at least <b>${pct(w.tracked_percent)}</b>.` : ''));
+      (w.tracked_percent > 0 ? (hasRange(w) ? ` From the monitored laptops alone it is <b>${pctRange(w.range_low, w.tracked_percent)}</b>: its limit can be up to 25% bigger than its plan's average until Claude reads it, and use outside the monitor comes on top.`
+        : ` From the monitored laptops alone it is at least <b>${pct(w.tracked_percent)}</b>.`) : ''));
   if (w.not_tracked_percent >= 0.5) lines.push(`${pct(w.not_tracked_percent)} wasn't Claude Code on a monitored laptop: Claude chat (in the desktop app, claude.ai or a phone) or laptops without the monitor. Chat isn't logged on any laptop, so it can't be split per person.`);
   if (w.window_known) lines.push(`${resetSpan(w, false)}.` +
       (acctNow !== null && acctNow !== undefined && !w.over_limit ? ` Left: ${grown(w) !== null || stale(w) !== null ? 'about ' : ''}<b>${pct(Math.max(100 - acctNow, 0))}</b>.` : ''));
@@ -945,7 +957,9 @@ function accShown(a, find) {
 }
 function accBar(a) {
   const w = a.weekly;
-  const segs = (w.devices || []).filter(d => d.percent).map(d => `<span title="${esc(devName(d.device_id))} ${pct(d.percent)}" style="width:${Math.min(d.percent, 100)}%;background:${colorOf(d.device_id)}"></span>`);
+  const rg = hasRange(w);
+  const segs = (w.devices || []).filter(d => d.percent).map(d => `<span title="${esc(devName(d.device_id))} ${lapPct(d)}" style="width:${Math.min(rg && d.percent_low !== null && d.percent_low !== undefined ? d.percent_low : d.percent, 100)}%;background:${colorOf(d.device_id)}"></span>`);
+  if (rg && w.tracked_percent > w.range_low) segs.push(`<span class="rng" title="${esc(`${pctRange(w.range_low, w.tracked_percent)}: how big its limit really is isn't known until Claude reads it`)}" style="width:${Math.max(Math.min(w.tracked_percent, 100) - w.range_low, 0)}%"></span>`);
   if (w.not_tracked_percent >= 0.5) segs.push(`<span title="Not tracked ${pct(w.not_tracked_percent)}" style="width:${Math.min(w.not_tracked_percent, 100)}%;background:${cssv('--other')}"></span>`);
   // no per-laptop split yet: show the account's own total in grey
   if (!segs.length && w.reported) segs.push(`<span title="Whole account ${pct(w.reported)} (not split by laptop yet)" style="width:${Math.min(w.reported, 100)}%;background:${cssv('--other')}"></span>`);
@@ -988,7 +1002,7 @@ function pageAccount(id) {
     ['Left', '0%'],
   ] : [
     ['Whole account', fig.text],
-    ['Laptops with the monitor', pct(w.tracked_percent)],
+    ['Laptops with the monitor', hasRange(w) ? pctRange(w.range_low, w.tracked_percent) : pct(w.tracked_percent)],
     ['Not tracked', pct(w.not_tracked_percent)],
     ['Left', w.reported !== null && w.reported !== undefined ? (g !== null || w.near_limit ? '≈ ' : '') + pct(Math.max(100 - (acctNow || 0), 0)) : '—'],
   ];
@@ -1011,7 +1025,7 @@ function pageAccount(id) {
       : `<a href="/laptops/${encodeURIComponent(d.device_id)}" data-link>${esc(devName(d.device_id))}</a>`;
     return `<tr ${d.device_id === REMOVED ? '' : `class="click" data-href="/laptops/${encodeURIComponent(d.device_id)}"`}>
       <td><i class="sw" style="background:${colorOf(d.device_id)}"></i> ${nameCell}</td>
-      <td class="r" data-label="Week"><b>${pct(d.percent)}</b></td><td class="r" data-label="5-hour">${h5 ? fivePct(h5) : '—'}</td>
+      <td class="r" data-label="Week"><b>${lapPct(d)}</b></td><td class="r" data-label="5-hour">${h5 ? fivePct(h5) : '—'}</td>
       <td class="r" data-label="Share">${d.share_of_account !== null && d.share_of_account !== undefined ? (g !== null || stale(w) !== null ? '≤' : '') + r0(d.share_of_account * 100) + '%' : '—'}</td>
       <td class="r" data-label="Beyond limit">${d.beyond_percent ? pct(d.beyond_percent, true) : '—'}</td>
       <td class="r" data-label="API-equiv. ($)">${usd(d.units)}</td>
@@ -1060,7 +1074,7 @@ function pageLaptops() {
     if (d.account_now && !ids.includes(d.account_now)) ids.unshift(d.account_now);
     const used = ids.map(aid => {
       const x = d.accounts[aid], now = aid === d.account_now;
-      const v = x && x.weekly && x.weekly.percent !== null && x.weekly.percent !== undefined ? ' ' + pct(x.weekly.percent) : '';
+      const v = x && x.weekly && x.weekly.percent !== null && x.weekly.percent !== undefined ? ' ' + lapPct(x.weekly) : '';
       return `<span class="chip ${now ? 'accent' : ''}" style="margin:1px 4px 1px 0" title="${now ? 'signed in now' : 'used earlier this week'}">${esc((acct(aid) || {}).name || aid)}${v}${now ? ' · now' : ''}</span>`;
     }).join('');
     const ag = d.agent.needs_reinstall ? '<span class="chip warn">reinstall</span>'
@@ -1163,7 +1177,7 @@ function pageLaptop(id) {
     const h = (d.five_hour || []).find(v => v.current && v.account_id === aid);   // same window as the 5-hour card
     const nw = newWeekLine((a || {}).weekly);
     return `<tr class="click" data-href="/accounts/${encodeURIComponent(aid)}"><td><a href="/accounts/${encodeURIComponent(aid)}" data-link>${esc(a.name)}</a><span class="sub">${esc(a.tier ? planText(a) : 'plan unknown')}</span>${nw ? `<span class="sub"${resetTip(newWeek(a.weekly))}>${esc(nw)}</span>` : ''}</td>
-      <td class="r"><b>${pct(w.percent)}</b></td><td class="r">${h ? fivePct(h) : '<span class="muted">—</span>'}</td>
+      <td class="r"><b>${lapPct(w)}</b></td><td class="r">${h ? fivePct(h) : '<span class="muted">—</span>'}</td>
       <td class="r">${w.share_of_account !== null && w.share_of_account !== undefined ? r0(w.share_of_account * 100) + '%' : '—'}</td>
       <td class="r">${w.beyond_percent ? pct(w.beyond_percent, true) : '—'}</td><td class="r">${usd(w.units)}</td></tr>`;
   }).join('');
@@ -1620,6 +1634,7 @@ const EST = '<span class="est" title="Before this laptop had the monitor: filed 
 function hAcctText(w) {
   if (!w || w.account === null || w.account === undefined) return w && w.messages ? '—' : 'no use';
   if (w.limit_reached || w.account >= 99.95) return '100% · limit';
+  if (w.current && hasRange(w)) return pctRange(w.range_low, w.account);
   return (w.current || w.source === 'laptops' ? '≈ ' : '') + pct(w.account);
 }
 const hAcctTitle = w => w.current ? 'Estimated now, from every message' + (w.reading !== null && w.reading !== undefined ? ` (Claude's last reading ${pct(w.reading)})` : '')
@@ -1758,7 +1773,7 @@ function hAcctCard(h, a) {
     })));
     const rows = ids.map(id => `<tr${dim(id) ? ' class="dimrow"' : ''}><td data-label="Person"><i class="sw" style="background:${hColor(id)}"></i>${esc(hName(id))}</td>${a.weeks.map(w => {
       const d = w.devices.find(x => x.device_id === id);
-      return `<td class="r num" data-label="${esc(hWeekLabel(w))}">${d ? (d.percent !== null ? pct(d.percent) : '—') + (d.estimated ? ' ' + EST : '') + `<span class="sub">${num(d.messages)} msg</span>` : '<span class="sub">—</span>'}</td>`;
+      return `<td class="r num" data-label="${esc(hWeekLabel(w))}">${d ? (d.percent !== null ? lapPct(d) : '—') + (d.estimated ? ' ' + EST : '') + `<span class="sub">${num(d.messages)} msg</span>` : '<span class="sub">—</span>'}</td>`;
     }).join('')}</tr>`).join('');
     const other = a.weeks.some(w => (h.limited ? (w.account || 0) - w.devices.reduce((t, d) => t + (d.percent || 0), 0) : (w.not_tracked || 0)) > 0.05)
       ? `<tr class="muted-row"><td data-label="">${h.limited ? 'Everyone else' : 'Not tracked'}</td>${a.weeks.map(w => {
@@ -1784,7 +1799,7 @@ function hAcctCard(h, a) {
     if (P === 'week') {
       const w = a.weeks[a.weeks.length - 1];
       const rows = (w ? w.devices : []).map(d => `<tr${dim(d.device_id) ? ' class="dimrow"' : ''}><td data-label="Person"><i class="sw" style="background:${hColor(d.device_id)}"></i>${esc(hName(d.device_id))}</td>
-        <td class="r num" data-label="This week">${d.percent !== null ? pct(d.percent) : '—'}</td><td class="r num" data-label="Messages">${num(d.messages)}</td></tr>`).join('');
+        <td class="r num" data-label="This week">${d.percent !== null ? lapPct(d) : '—'}</td><td class="r num" data-label="Messages">${num(d.messages)}</td></tr>`).join('');
       const ntRow = !h.limited && w && w.not_tracked !== null && w.not_tracked !== undefined && w.account !== null
         ? `<tr class="muted-row"><td data-label="">Not tracked</td><td class="r num" data-label="This week">${pct(w.not_tracked)}${hIdleTimes(a.account_id, w.start) ? `<span class="sub">${hIdleTimes(a.account_id, w.start)}× nobody monitored</span>` : ''}</td><td class="r num" data-label="Messages"><a href="/not-tracked/${encodeURIComponent(a.account_id)}" data-link>When</a></td></tr>` : '';
       const f5 = (w && w.five) || {};
@@ -1840,7 +1855,7 @@ function hPersonCard(h, id, shown) {
     table = `<table class="stack htable"><thead><tr><th>Account</th>${(accts[0] ? accts[0].weeks : []).map(w => `<th class="r">${esc(hWeekLabel(w))}</th>`).join('')}</tr></thead><tbody>${accts.map(a =>
       `<tr><td data-label="Account"><i class="sw" style="background:${aColor(h, a.account_id)}"></i>${esc(a.name)}</td>${a.weeks.map(w => {
         const d = w.devices.find(x => x.device_id === id);
-        return `<td class="r num" data-label="${esc(hWeekLabel(w))}" title="${esc(hWeekTitle(w))}">${d ? (d.percent !== null ? pct(d.percent) : '—') + (d.estimated ? ' ' + EST : '') + `<span class="sub">${num(d.messages)} msg</span>` : '<span class="sub">—</span>'}</td>`;
+        return `<td class="r num" data-label="${esc(hWeekLabel(w))}" title="${esc(hWeekTitle(w))}">${d ? (d.percent !== null ? lapPct(d) : '—') + (d.estimated ? ' ' + EST : '') + `<span class="sub">${num(d.messages)} msg</span>` : '<span class="sub">—</span>'}</td>`;
       }).join('')}</tr>`).join('')}</tbody></table>`;
   } else {
     const days = accts.length ? hDays(accts[0], P) : [], l30 = dayLabels30(days);
@@ -1852,7 +1867,7 @@ function hPersonCard(h, id, shown) {
     table = `<table class="stack htable"><thead><tr><th>Account</th><th class="r">${P === 'week' ? 'This week' : "30 days (weeks' worth)"}</th><th class="r">Messages</th>${P === 'days' ? '<th class="r">Tokens</th>' : ''}</tr></thead><tbody>${accts.map(a => {
       if (P === 'week') {
         const w = a.weeks[a.weeks.length - 1], d = w.devices.find(x => x.device_id === id) || {};
-        return `<tr><td data-label="Account"><i class="sw" style="background:${aColor(h, a.account_id)}"></i>${esc(a.name)}</td><td class="r num" data-label="This week">${d.percent !== null && d.percent !== undefined ? pct(d.percent) : '—'}</td><td class="r num" data-label="Messages">${num(d.messages || 0)}</td></tr>`;
+        return `<tr><td data-label="Account"><i class="sw" style="background:${aColor(h, a.account_id)}"></i>${esc(a.name)}</td><td class="r num" data-label="This week">${d.percent !== null && d.percent !== undefined ? lapPct(d) : '—'}</td><td class="r num" data-label="Messages">${num(d.messages || 0)}</td></tr>`;
       }
       const m = a.month[id] || {};
       return `<tr><td data-label="Account"><i class="sw" style="background:${aColor(h, a.account_id)}"></i>${esc(a.name)}</td><td class="r num" data-label="30 days">${m.percent !== null && m.percent !== undefined ? pct(m.percent) : '—'}${m.estimated ? ' ' + EST : ''}</td>

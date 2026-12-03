@@ -1264,6 +1264,21 @@ def main():
         step("S68 a real agent reports the desktop app's record (app, file, latest entry) for the card's hint",
              g68.get("app") is True and g68.get("file") is True and bool(g68.get("latest")), {k: g68.get(k) for k in ("app", "file", "latest")})
 
+        # S69 (2026-12-02, indigo: 49% shown all night, Claude's first reading 41%) an account Claude hasn't read
+        # this week shows a range: the low end = the laptops' use against a limit 25% bigger, for it and each laptop;
+        # an account with a reading keeps one figure
+        st69 = srv.state()
+        nr69 = [a for a in st69["accounts"] if (a.get("weekly") or {}).get("reported") is None
+                and ((a.get("weekly") or {}).get("tracked_percent") or 0) > 0 and not a["weekly"].get("over_limit")]
+        rd69 = [a for a in st69["accounts"] if (a.get("weekly") or {}).get("reported") is not None]
+        ok69 = bool(nr69) and all(abs(a["weekly"]["range_low"] - min(a["weekly"]["tracked_percent"], 100) / 1.25) < 0.01
+                                  and all(d.get("percent") is None or abs(d["percent_low"] - d["percent"] / 1.25) < 0.01
+                                          for d in a["weekly"]["devices"]) for a in nr69)
+        step("S69 no reading from Claude this week: the account and its laptops are a range (low end 1 / 1.25)", ok69,
+             [(a["name"], a["weekly"].get("tracked_percent"), a["weekly"].get("range_low")) for a in nr69])
+        step("S69 with a reading from Claude: one figure, no range",
+             bool(rd69) and all(a["weekly"].get("range_low") is None for a in rd69), [(a["name"], a["weekly"].get("range_low")) for a in rd69])
+
         # S61 a real laptop whose setup name is a person's full name: shown under that name, on its account
         l61 = Laptop(scratch, "Nadine Keller", srv)
         l61.sign_in("team")

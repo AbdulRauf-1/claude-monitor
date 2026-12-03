@@ -267,8 +267,10 @@ def _current_week(a, w, start, now, msgs):
     devices = []
     for d in w.get("devices") or []:
         p = d.get("percent")
+        lo = d.get("percent_low")
         devices.append({"device_id": d["device_id"], "percent": round(min(p, 100.0), 3) if p is not None else None,
-                        "messages": msgs.get(d["device_id"], 0), "estimated": False})
+                        "messages": msgs.get(d["device_id"], 0), "estimated": False,
+                        "percent_low": round(min(lo, 100.0), 3) if lo is not None else None})
     devices.sort(key=lambda d: -(d["percent"] or 0))
     acct = w.get("account_now_at_least")
     reading = w.get("reported")
@@ -279,6 +281,7 @@ def _current_week(a, w, start, now, msgs):
             "source": "estimate", "reading": reading, "reading_at": w.get("reported_at"),
             "tracked": round(min(tracked, 100.0), 3) if tracked is not None else None,
             "not_tracked": w.get("not_tracked_percent"), "limit_reached": bool(w.get("over_limit")),
+            "range_low": round(w["range_low"], 3) if w.get("range_low") is not None else None,
             "messages": sum(msgs.values()), "devices": devices}
 
 

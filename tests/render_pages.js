@@ -548,8 +548,19 @@ ok(!(html['Overview'] || '').includes('class="card health') && (!state.health ||
        'No reading this week: the card says since when (like "exact X% N ago" on the others)');
     ok(card.includes('open the Claude icon next to the clock on Sara Malik'), 'No reading this week: the card names the laptop whose Claude icon brings a reading');
     displayRules('No reading this week (account card)', card, {});
-    vm.runInContext('S.data.accounts[0].weekly.reported = 40; S.data.accounts[0].weekly.reported_at = new Date().toISOString()', ctx);
-    ok(!vm.runInContext('acctCard(S.data.accounts[0], S.data.devices)', ctx).includes('open the Claude icon'), 'With a reading from Claude: no hint');
+    // 2026-12-02: no reading from Claude this week -> a range, "9.6–12%", the bar hatched between, outside use named
+    vm.runInContext(`(() => { const w = S.data.accounts[0].weekly; w.range_low = 9.6;
+      w.devices = [{ device_id: S.data.devices[0].device_id, percent: 12, percent_low: 9.6, units: 50, share_of_account: 1 }]; })()`, ctx);
+    const rcard = vm.runInContext('acctCard(S.data.accounts[0], S.data.devices)', ctx);
+    ok(rcard.includes('9.6–12%') && !rcard.includes('≈ 12%'), 'No reading this week: the account and its laptop show a range (9.6–12%)');
+    ok(rcard.includes('use outside the monitor (chat, others) comes on top') && rcard.includes('class="rng"'),
+       'No reading this week: the card says outside use comes on top and hatches the uncertain part of the bar');
+    displayRules('No reading this week, range (account card)', rcard, {});
+    ok(vm.runInContext('acctFigure(S.data.accounts[0].weekly).text', ctx) === '9.6–12%', 'No reading this week: every page\'s account figure is the range');
+    vm.runInContext('S.data.accounts[0].weekly.reported = 40; S.data.accounts[0].weekly.reported_at = new Date().toISOString(); S.data.accounts[0].weekly.range_low = null; S.data.accounts[0].weekly.devices[0].percent_low = null', ctx);
+    const ecard = vm.runInContext('acctCard(S.data.accounts[0], S.data.devices)', ctx);
+    ok(!ecard.includes('open the Claude icon'), 'With a reading from Claude: no hint');
+    ok(!ecard.includes('–12%') && !ecard.includes('class="rng"'), 'With a reading from Claude: one figure again, no range')
   }
 }
 // 2026-11-25: two laptops with the same name - told apart by the computer; the unused one says since when
