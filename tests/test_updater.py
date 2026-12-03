@@ -71,6 +71,40 @@ class TestUpdater(unittest.TestCase):
             self.assertIn(k, info)
 
 
+class TestAutoUpdateRetries(unittest.TestCase):
+    """(2026-12-03) a version that failed AUTO_TRIES times is tried again a day later, not never."""
+
+    def setUp(self):
+        self.st = {"latest": {"version": "99.0.0"}}
+        self.runs = 0
+        self.saved = (updater._load_state, updater._save_state, updater.subprocess.run, updater.notify)
+        updater._load_state = lambda: self.st
+        updater._save_state = lambda st: self.st.update(st)
+        updater.notify = lambda *a, **k: None
+
+        class R:
+            returncode, stdout, stderr = 1, "", "no network"
+
+        def run(*a, **k):
+            self.runs += 1
+            return R()
+        updater.subprocess.run = run
+
+    def tearDown(self):
+        updater._load_state, updater._save_state, updater.subprocess.run, updater.notify = self.saved
+
+    def test_three_tries_then_a_pause_then_again(self):
+        for _ in range(updater.AUTO_TRIES):
+            updater.auto_update()
+        self.assertEqual(self.runs, updater.AUTO_TRIES)
+        self.assertIn("could not be installed", updater.auto_update())     # the same day: no 4th try
+        self.assertEqual(self.runs, updater.AUTO_TRIES)
+        self.st["auto"]["at"] = "2000-01-01T00:00:00Z"                    # a day later (laptop on again)
+        self.assertIn("try 1 of", updater.auto_update())
+        self.assertEqual(self.runs, updater.AUTO_TRIES + 1)
+        self.assertEqual(self.st["auto"]["rounds"], 2)
+
+
 class TestAlwaysChecksIn(unittest.TestCase):
 
     def test_idle_laptop_checks_in_every_5_minutes(self):

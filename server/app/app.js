@@ -181,7 +181,7 @@ function acctFigure(w) {
     return { text: '≈ ' + pct(w.tracked_percent), note: 'estimated from every message (no exact reading this week yet)', value: w.tracked_percent };
   // just reset and nobody has used it since: the new week is at 0%
   if (newWeek(w) && !(w.tracked_units > 0))
-    return { text: '0%', note: 'new week: nobody has used it since the reset; Claude hasn\'t sent a reading of the new week yet', value: 0 };
+    return { text: '0%', note: 'no laptop with the monitor has used it since the week reset, and Claude hasn\'t sent a reading of the new week yet: use elsewhere (Claude chat, laptops without the monitor or whose monitor isn\'t reporting) isn\'t seen', value: 0 };
   return { text: '—', note: 'no reading yet', value: null };
 }
 function shortNote(w) {
@@ -192,7 +192,7 @@ function shortNote(w) {
   if (w.reported !== null && w.reported !== undefined) return 'exact · ' + ago(w.reported_at);
   // (2026-12-01) say since when there is no reading from Claude, like the others say when theirs was
   if (w.tracked_percent > 0) return newWeek(w) ? 'estimated · reset ' + resetAgo(newWeek(w)) + ', no reading since' : 'estimated · no reading this week';
-  if (newWeek(w) && !(w.tracked_units > 0)) return 'new week · nobody used it yet';
+  if (newWeek(w) && !(w.tracked_units > 0)) return 'no monitored use · no reading from Claude';
   return 'no reading yet';
 }
 function readingSource(a) {
@@ -722,6 +722,7 @@ function acctCard(a, devs, off) {
     ${newWeek(w) ? `<div class="ameta">${newWeekChip(w)}${lastWeekText(newWeek(w)) ? `<span>${esc(lastWeekText(newWeek(w)))}</span>` : ''}</div>` : ''}
     ${f.range ? `<div class="ameta range-line"><span class="muted" title="${esc(f.note)}">${esc(RANGE_LINE)}</span></div>` : ''}
     ${noReadingHint(a, devs)}
+    ${silentHint(a, devs, rows.some(r => r.pct !== null && r.pct !== undefined))}
     ${fableChip(a)}
     ${accBar(a)}
     ${rows.length ? `<ul class="lap-list">${first.map(li).join('')}</ul>${more}` : '<p class="small">No laptop with the monitor used it this week.</p>'}
@@ -732,6 +733,22 @@ function acctCard(a, devs, off) {
 // (2026-12-01) no reading from Claude this week: which laptop can give one. The desktop app checks the
 // account's % by itself only for a day after its icon next to the clock was opened (Anthropic's setting);
 // opening it on a laptop signed in to the account brings a reading within minutes.
+// (2026-12-03) a laptop that stopped reporting: its use since then reaches no account until it reports
+// again (it then sends everything). Longer than a night off, so a morning doesn't flag every laptop.
+const SILENT_CARD_H = 16;
+const silentLong = devs => devs.filter(d => d.status === 'silent' && d.last_seen && Date.now() - Date.parse(d.last_seen) > SILENT_CARD_H * 3600e3)
+  .sort((p, q) => Date.parse(q.last_seen) - Date.parse(p.last_seen));
+const silentName = d => devName(d.device_id) + ' (' + spanText(Date.now() - Date.parse(d.last_seen)) + ')';
+function silentHint(a, devs, used) {
+  const here = silentLong(devs).filter(d => d.account_now === a.account_id);
+  const tip = 'A laptop checks in every 5 minutes while it is on. When it reports again it sends everything it used meanwhile, on every account';
+  if (here.length)
+    return `<div class="ameta"><span class="stale-line" title="${esc(tip)}">Not reporting: ${esc(here.map(silentName).join(', '))} - signed in to it when last seen; use on ${here.length === 1 ? 'it' : 'them'} since then isn't counted yet</span></div>`;
+  // nothing seen this week: the use may be on a laptop that isn't reporting (it may have switched to this account)
+  const all = silentLong(devs);
+  if (used || !all.length) return '';
+  return `<div class="ameta"><span class="muted" title="${esc(tip)}">Laptops not reporting now: ${esc(all.slice(0, 3).map(silentName).join(', '))}${all.length > 3 ? ' +' + (all.length - 3) : ''} - if one of them uses this account, it shows once it reports</span></div>`;
+}
 function noReadingHint(a, devs) {
   const w = a.weekly || {};
   if (w.reported !== null && w.reported !== undefined || !(w.tracked_percent > 0)) return '';
@@ -1040,7 +1057,8 @@ function pageAccount(id) {
       <div class="legend" style="margin-top:0">${parts.map(p => `<span><i class="sw" style="background:${p.color}"></i>${esc(p.label)} <b>${pct(p.value)}</b></span>`).join('')}</div>
       <div class="stats">${stats.map(s => `<div class="stat"><div class="k">${s[0]}</div><div class="v num">${s[1]}</div></div>`).join('')}</div>
       ${w.window_known ? `<p class="small">${resetSpan(w, false, 'Week resets in')}.${w.resets_range ? ` <span class="muted" title="${esc(weekReset(w).title)}">Claude hasn't been seen resetting this account's week to the hour yet, so it is a range (exact times on hover); the next reading after the reset shows it.</span>` : ''} ${w.reported !== null && w.reported !== undefined ? `Last exact reading: ${pct(w.reported)}, ${ago(w.reported_at)}${grown(w) !== null ? ' (since then estimated from every message)' : ''}.` : 'No exact reading since the week reset yet: until one comes, it is estimated from every message.'}${w.early_reset ? ' Anthropic reset this account\'s limits early this week.' : ''}</p>` : `<p class="small">No % from /usage this week - add one below.</p>`}
-      ${newWeek(w) ? `<div class="note info"><b>New week</b>: it reset <span${resetTip(newWeek(w))}>${esc(resetAgo(newWeek(w)))}</span>${lastWeekText(newWeek(w)) ? ' - ' + esc(lastWeekText(newWeek(w))) : ''}. ${w.tracked_units > 0 ? 'Since then it is counted from every message.' : 'Nobody has used it since.'}${w.reported === null || w.reported === undefined ? " Claude hasn't sent a reading of the new week yet." : ''} Earlier weeks are on <a href="/history" data-link>History</a>.</div>` : ''}
+      ${newWeek(w) ? `<div class="note info"><b>New week</b>: it reset <span${resetTip(newWeek(w))}>${esc(resetAgo(newWeek(w)))}</span>${lastWeekText(newWeek(w)) ? ' - ' + esc(lastWeekText(newWeek(w))) : ''}. ${w.tracked_units > 0 ? 'Since then it is counted from every message.' : 'No laptop with the monitor has used it since.'}${w.reported === null || w.reported === undefined ? " Claude hasn't sent a reading of the new week yet." : ''} Earlier weeks are on <a href="/history" data-link>History</a>.</div>` : ''}
+      ${silentHint(a, S.data.devices || [], devs.some(d => d.percent > 0))}
       ${resetForm(a)}
       <p class="small">5-hour limit now: ${a.five_now ? `whole account <b>${fiveAcct(a.five_now)}</b> (${fiveSrc(a.five_now)}) · <span${fiveSpan(a.five_now)}>resets in ${esc(until(a.five_now.end))}</span>` : 'no window open.'}</p>
       ${pace ? `<p class="small" style="color:var(--${pace.cls})">${esc(pace.text)}</p>` : ''}

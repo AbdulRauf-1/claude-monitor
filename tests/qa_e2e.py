@@ -1279,6 +1279,27 @@ def main():
         step("S69 with a reading from Claude: one figure, no range",
              bool(rd69) and all(a["weekly"].get("range_low") is None for a in rd69), [(a["name"], a["weekly"].get("range_low")) for a in rd69])
 
+        # S70 (2026-12-03, Dawson: his laptop stopped reporting for 42 h while he used another account, and no
+        # page tied the two) a real laptop that stops reporting is "silent" and still names the account it was on,
+        # which the account card uses ("Not reporting: ... - its use since then isn't counted yet")
+        l70 = Laptop(scratch, "Dawson Seventy", srv)
+        l70.sign_in("team")
+        l70.messages(2, at=datetime.now(timezone.utc) - timedelta(minutes=30), session="d70")
+        r70 = l70.ship()
+        id70 = l70.device_id(srv)
+        c70 = sqlite3.connect(srv.db)
+        with c70:
+            c70.execute("UPDATE devices SET last_seen=? WHERE device_id=?", (iso(datetime.now(timezone.utc) - timedelta(hours=42)), id70))
+        c70.close()
+        l60.ship()                                              # any report rebuilds the numbers
+        d70 = next((d for d in srv.state()["devices"] if d["device_id"] == id70), {}) or {}
+        step("S70 a laptop silent for 42 h is 'silent' and keeps the account it was signed in to (for the card)",
+             d70.get("status") == "silent" and d70.get("account_now") == ACCT["team"][0] and bool(d70.get("last_seen")),
+             (r70, {k: d70.get(k) for k in ("status", "account_now", "last_seen")}))
+        js70 = urllib.request.urlopen(urllib.request.Request(srv.base + "/app/app.js", headers={"Cookie": srv.cookie}), timeout=20).read().decode("utf-8")
+        step("S70 the app names silent laptops on account cards and never says 'nobody used it'",
+             "Not reporting: " in js70 and "Laptops not reporting now: " in js70 and "nobody used it" not in js70)
+
         # S61 a real laptop whose setup name is a person's full name: shown under that name, on its account
         l61 = Laptop(scratch, "Nadine Keller", srv)
         l61.sign_in("team")

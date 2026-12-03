@@ -563,6 +563,34 @@ ok(!(html['Overview'] || '').includes('class="card health') && (!state.health ||
     ok(!ecard.includes('–12%') && !ecard.includes('class="rng"'), 'With a reading from Claude: one figure again, no range')
   }
 }
+// 2026-12-03: a laptop that stopped reporting (Dawson: silent 42 h while he used an account) is named on the card
+{
+  vm.runInContext('S.data = JSON.parse(JSON.stringify(__state)); S.pages = {}; S.open = new Set()', Object.assign(ctx, { __state: state }));
+  const has = vm.runInContext('!!(S.data.accounts[0] && S.data.devices[0])', ctx);
+  if (has) {
+    vm.runInContext(`(() => {
+      const a = S.data.accounts[0], d = S.data.devices[0], H = 36e5, n = Date.now();
+      Object.assign(d, { label: 'Dawson Alan', name: 'Dawson Alan', twin: false, account_now: a.account_id, status: 'silent', last_seen: new Date(n - 42 * H).toISOString() });
+    })()`, ctx);
+    const card = vm.runInContext('acctCard(S.data.accounts[0], S.data.devices)', ctx);
+    ok(card.includes('Not reporting: Dawson Alan (') && card.includes("isn't counted yet"), 'Silent laptop: the card of the account it was signed in to names it and says its use since then is not counted');
+    ok(!bad(card), 'Silent laptop (account card): renders cleanly');
+    vm.runInContext("S.data.devices[0].last_seen = new Date(Date.now() - 10 * 36e5).toISOString()", ctx);
+    ok(!vm.runInContext('acctCard(S.data.accounts[0], S.data.devices)', ctx).includes('Not reporting'), 'Silent laptop: a night off (10 h) is not flagged on the card');
+    // an account nobody monitored used this new week: "0%" says what it means, and which laptops aren't reporting
+    vm.runInContext(`(() => {
+      const a = S.data.accounts[0], d = S.data.devices[0], H = 36e5, n = Date.now();
+      for (const o of S.data.devices) if (o !== d) o.status = 'reporting';     // only this one is silent (real data has others)
+      d.last_seen = new Date(n - 42 * H).toISOString(); d.account_now = 'someone-else';
+      Object.assign(a.weekly, { reported: null, reported_at: null, tracked_percent: 0, tracked_units: 0, range_low: null, over_limit: false, near_limit: false,
+        window_known: true, window_start: new Date(n - 20 * H).toISOString(), resets_at: new Date(n + 148 * H).toISOString(), devices: [] });
+    })()`, ctx);
+    const zcard = vm.runInContext('acctCard(S.data.accounts[0], S.data.devices)', ctx);
+    ok(zcard.includes('no monitored use · no reading from Claude') && !zcard.includes('nobody used it'), 'No monitored use: the card says "no monitored use", never "nobody used it"');
+    ok(zcard.includes('Laptops not reporting now: Dawson Alan ('), 'No monitored use: the card lists the laptops that are not reporting (one may use it)');
+    ok(!bad(zcard), 'No monitored use (account card): renders cleanly');
+  }
+}
 // 2026-11-25: two laptops with the same name - told apart by the computer; the unused one says since when
 {
   vm.runInContext('S.data = JSON.parse(JSON.stringify(__state)); S.pages = {}; S.open = new Set()', Object.assign(ctx, { __state: state }));

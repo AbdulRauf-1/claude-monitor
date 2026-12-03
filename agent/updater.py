@@ -49,6 +49,9 @@ STATE_DIR = os.path.join(ROOT, "state")
 UPDATE_STATE = os.path.join(STATE_DIR, "update.json")
 LOCK = os.path.join(STATE_DIR, "update.lock")
 AUTO_TRIES = 3
+# (2026-12-03) after AUTO_TRIES failures, try the same version again a day later: a laptop that
+# failed on a bad network day still catches up when it is next on (before: never again)
+AUTO_RETRY_AFTER = 24 * 3600
 # child steps never open a console window (the scheduled run has none)
 NO_WINDOW = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
 PACKAGE_DIR = "claude-usage-agent/"          # top folder inside the zip
@@ -200,7 +203,14 @@ def auto_update(out=print):
     if a.get("version") != latest:
         a = {"version": latest, "tries": 0}
     if a["tries"] >= AUTO_TRIES:
-        return "update  : %s could not be installed (%d tries); still on %s" % (latest, a["tries"], VERSION)
+        try:
+            last = datetime.strptime(a.get("at") or "", "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+            waited = (datetime.now(timezone.utc) - last).total_seconds()
+        except ValueError:
+            waited = AUTO_RETRY_AFTER
+        if waited < AUTO_RETRY_AFTER:
+            return "update  : %s could not be installed (%d tries); still on %s" % (latest, a["tries"], VERSION)
+        a = {"version": latest, "tries": 0, "rounds": a.get("rounds", 1) + 1}
     a["tries"] += 1
     a["at"] = _now()
     st["auto"] = a
