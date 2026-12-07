@@ -220,9 +220,12 @@ class TestEngine(unittest.TestCase, Close):
             f.type_readings("cobalt", hours=(9, 13, 18))
             r = f.run().compute()
             t = r["tiers"]["cobalt"]
-            self.assertIn(t.tier, (None, "max20"), "seed %d detected %s" % (seed, t.tier))
-            if t.tier is None:
-                self.assertEqual(r["accounts"]["cobalt"]["weekly"]["status"], "not_measured")
+            # never DETECTED as a smaller plan; (v4.69) when it can't be told it counts as the smallest plan still
+            # possible, marked "assumed" for a person to pick (the admin: "mark something first")
+            self.assertTrue(t.tier == "max20" or (t.source == "assumed" and t.confidence == "low"),
+                            "seed %d: %s %s" % (seed, t.tier, t.source))
+            if t.source == "assumed":
+                self.assertEqual(t.tier, t.at_least or "pro")
 
 
 class TestHelpers(unittest.TestCase):
@@ -242,7 +245,7 @@ class TestHelpers(unittest.TestCase):
         t = engine.resolve_tiers(accts, [], {"weekly": None})
         self.assertEqual((t["a"].tier, t["a"].source), ("max5", "reported"))
         self.assertEqual((t["b"].tier, t["b"].source), ("pro", "override"))
-        self.assertIsNone(t["c"].tier)
+        self.assertEqual((t["c"].tier, t["c"].source, t["c"].confidence), ("pro", "assumed", "low"))   # (v4.69)
 
     def test_non_decreasing_keeps_longest_run(self):
         from datetime import datetime, timezone
@@ -281,6 +284,35 @@ class TestRedeemedReset(unittest.TestCase):
         rs, end = self.rs(auto=False)
         rs.append(engine.Reading("cobalt", "weekly", rs[-1].at + timedelta(hours=2), 35.0, end, whole=True))
         self.assertEqual(len(engine.windows(rs)), 2)
+
+
+class TestAssumedPlan(unittest.TestCase):
+    """(v4.69, 2026-12-07) an account Claude reports no plan for (a new account only seen through the desktop app)
+    counts as Pro, marked assumed, until Claude reports it, its readings show it or a person picks it"""
+
+    def test_an_unknown_plan_is_assumed_and_a_report_or_pick_wins(self):
+        accts = {"new": engine.Account("new"), "rep": engine.Account("rep", reported_tier="max20"),
+                 "set": engine.Account("set", override_tier="max5")}
+        t = engine.resolve_tiers(accts, [], {"weekly": None})
+        self.assertEqual((t["new"].tier, t["new"].source), ("pro", "assumed"))
+        self.assertEqual((t["rep"].source, t["set"].source), ("reported", "override"))
+
+    def test_an_assumed_plan_never_teaches_the_shared_budget(self):
+        f = sim.Fleet(seed=31, days=4)
+        f.account("ref", "pro").user("reflap", [("ref", None)], terminal=True, rate=3)
+        f.account("ref2", "pro").user("reflap2", [("ref2", None)], terminal=True, rate=2)
+        f.account("big", "max20", reported=False).user("biglap", [("big", None)], rate=4)
+        f.type_readings("big", hours=(9, 13, 18))
+        with_big = f.run().compute()
+        self.assertNotEqual(with_big["tiers"]["ref"].source, "assumed")
+        f2 = sim.Fleet(seed=31, days=4)
+        f2.account("ref", "pro").user("reflap", [("ref", None)], terminal=True, rate=3)
+        f2.account("ref2", "pro").user("reflap2", [("ref2", None)], terminal=True, rate=2)
+        without = f2.run().compute()
+        b1, b2 = with_big["fits"]["weekly"].budget, without["fits"]["weekly"].budget
+        if with_big["tiers"]["big"].source == "assumed":
+            self.assertAlmostEqual(b1, b2, delta=max(b2 * 0.02, 1e-6))
+
 
 
 if __name__ == "__main__":

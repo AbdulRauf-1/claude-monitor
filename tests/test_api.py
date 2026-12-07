@@ -175,7 +175,7 @@ class TestState(unittest.TestCase):
         self.assertEqual(acct(self.s, "indigo")["tier"], "max20")
         self.assertEqual(acct(self.s, "indigo")["weekly"]["status"], "calculated")
         self.assertEqual(acct(self.s, "teampro")["tier"], "pro")
-        self.assertIsNone(acct(self.s, "empty")["tier"])
+        self.assertEqual((acct(self.s, "empty")["tier"], acct(self.s, "empty")["tier_source"]), ("pro", "assumed"))   # (v4.69)
         self.assertFalse(acct(self.s, "cobalt")["named"])
         w = acct(self.s, "teampro")["weekly"]
         self.assertTrue(w["over_limit"])

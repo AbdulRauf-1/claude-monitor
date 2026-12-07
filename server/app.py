@@ -521,7 +521,10 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/me/"):
             return self._me_write(path)
         if path.startswith("/api/v3/"):
-            return self._v3_write(path)
+            try:
+                return self._v3_write(path)
+            except (TypeError, AttributeError):
+                return self._send(400, {"error": "a value of the wrong type"})
         if path == "/api/manual-limit":
             return self._manual_limit()
         if path == "/api/account-name":
@@ -581,6 +584,9 @@ class Handler(BaseHTTPRequestHandler):
                     db.upsert_account(conn, other, current=False)   # its plan is from back then
                 db.upsert_device(conn, dev, payload.get("label"), payload.get("platform"), acct,
                                  payload.get("capture"), payload.get("agent"), payload.get("desktop"))
+                if getattr(self, "_first_key", None):
+                    with conn:
+                        conn.execute("UPDATE devices SET secret_hash=? WHERE device_id=? AND secret_hash IS NULL", (self._first_key, dev))
                 if laptop_back:
                     db.note_device_back(conn, dev, laptop_back)
                 gone = db.blocked_ids(conn, "account")
@@ -705,6 +711,10 @@ class Handler(BaseHTTPRequestHandler):
             conn.close()
 
     def _redirect(self, to):
+        try:
+            to.encode("latin-1")
+        except (UnicodeEncodeError, AttributeError):
+            to = "/"                                        # (v4.69) a non-latin next= dropped the connection
         self.send_response(302)
         self.send_header("Location", to)
         self.send_header("Content-Length", "0")
@@ -712,10 +722,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def _static(self, name):
         """Files of the app shell (server/app/), nothing outside it."""
-        if "/" in name or "\\" in name or name.startswith(".") or not name:
+        if "/" in name or "\\" in name or ":" in name or name.startswith(".") or not name:
             return self._send(404, {"error": "not found"})
-        path = os.path.join(HERE, "app", name)
-        if not os.path.isfile(path):
+        base = os.path.realpath(os.path.join(HERE, "app"))
+        path = os.path.realpath(os.path.join(base, name))
+        if os.path.dirname(path) != base or not os.path.isfile(path):
             return self._send(404, {"error": "not found"})
         ctype = {"js": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8",
                  "svg": "image/svg+xml"}.get(name.rsplit(".", 1)[-1], "application/octet-stream")
@@ -938,9 +949,11 @@ class Handler(BaseHTTPRequestHandler):
         Returns a refusal text, or None."""
         key = self.headers.get("X-Device-Secret") or ""
         row = conn.execute("SELECT secret_hash FROM devices WHERE device_id=?", (did,)).fetchone()
-        if not row:
-            return None                                     # a new laptop: its key is learned on its next report
         h = hashlib.sha256(key.encode("utf-8")).hexdigest() if 32 <= len(key) <= 200 else None
+        self._first_key = None                              # (one connection can carry several requests)
+        if not row:
+            self._first_key = h                             # a new laptop: kept as its row is made (v4.69: was its next report)
+            return None
         if row["secret_hash"]:
             if not h or not hmac.compare_digest(row["secret_hash"], h):
                 return "this laptop's own key doesn't match"
@@ -1172,6 +1185,8 @@ class Handler(BaseHTTPRequestHandler):
                     n = conn.execute("SELECT COUNT(*) c FROM usage_events").fetchone()["c"]
                     s = conn.execute("SELECT COUNT(*) c FROM limit_snapshots").fetchone()["c"]
                     a = conn.execute("SELECT COUNT(*) c FROM accounts").fetchone()["c"]
+                    if self.viewer and self.viewer["role"] != "owner":
+                        return self._send(200, {"ok": True})            # (v4.69) every organization's counts: owner only
                     return self._send(200, {"ok": True, "events": n, "snapshots": s,
                                             "accounts": a, "auth": bool(TOKEN)})
                 return self._send(404, {"error": "no such endpoint"})

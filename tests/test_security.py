@@ -90,6 +90,26 @@ class Base(unittest.TestCase):
 
 class TestReports(Base):
 
+    def test_a_new_laptops_key_is_kept_from_its_first_report(self):
+        """(v4.69) it used to be learned only from the second report - claimable in between"""
+        body = {"device_id": "sec-first", "label": "First", "events": []}
+        call = lambda k: T.call("/ingest/usage", body, key=T.TOKEN, cookie=None, headers={"X-Device-Secret": k * 40})[0]
+        self.assertEqual(call("a"), 200)
+        self.assertEqual(call("b"), 403)
+        self.assertEqual(call("a"), 200)
+
+    def test_no_file_outside_the_app_folder_by_a_drive_name(self):
+        """(v4.69) /app/C:x made os.path.join drop the app folder on Windows - files of the working folder, no sign-in"""
+        for name in ("C:config.json", "D:config.json", "c%3Aconfig.json", "app.js:x"):
+            self.assertEqual(T.call("/app/" + name, cookie=None)[0], 404, name)
+        self.assertEqual(T.call("/app/app.js", cookie=None)[0], 200)
+
+    def test_a_sign_in_with_wrong_types_is_just_wrong(self):
+        """(v4.69) a list or number as the name dropped the connection (and wasn't counted)"""
+        for bad in (["x"], 7, {"a": 1}, None):
+            code = T.call("/api/login", {"username": bad, "password": bad}, cookie=None)[0]
+            self.assertIn(code, (401, 429), bad)
+
     def test_each_laptop_has_its_own_key(self):
         """(v4.67) learned on first sight, then required: the shared token alone can't report as that laptop"""
         k1, k2 = {"X-Device-Secret": "k" * 40}, {"X-Device-Secret": "z" * 40}

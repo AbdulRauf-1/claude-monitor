@@ -133,7 +133,8 @@ const TIER = t => (S.data.tiers || {})[t] || t;
 
 function planText(a) {
   if (a.tier) return TIER(a.tier) + (a.tier_source === 'reported' ? ' (from Claude)' : a.tier_source === 'detected' ? ' (detected)' : a.tier_source === 'override' ? ' (set by you)'
-    : a.tier_source === 'changed' ? (a.tier_confidence === 'low' ? ' (plan changed - confirm it)' : ' (plan changed)') : '');
+    : a.tier_source === 'changed' ? (a.tier_confidence === 'low' ? ' (plan changed - confirm it)' : ' (plan changed)')
+    : a.tier_source === 'assumed' ? ' (assumed - pick its plan)' : '');
   return a.tier_at_least ? `Plan unknown (at least ${TIER(a.tier_at_least)})` : 'Plan unknown';
 }
 // The account's % now, when it has provably grown since the last /usage
@@ -898,7 +899,7 @@ function usageCard(a, me) {
         ${pace ? `<p class="small" style="color:var(--${pace.cls})">${esc(pace.text)}</p>` : ''}
         ${over}${staleNote(a, w)}
         ${why ? `<div class="note ${w.status === 'not_measured' ? 'info' : 'warn'}">${esc(why)}</div>` : ''}
-        ${!a.tier ? planPicker(a) : ''}
+        ${!a.tier || a.tier_source === 'assumed' ? planPicker(a) : ''}
         ${five}
         ${stale(w) === null ? readingForm(a) : ''}
       </div>

@@ -253,11 +253,14 @@ def _data_checks(state, now):
                 items.append(_item("info", "accounts", "%s changed its plan %s: %s -> %s (%s)." % (
                     a["name"], when, PLAN_NAMES.get(pc.get("from"), pc.get("from")), PLAN_NAMES.get(a.get("tier"), a.get("tier")), how),
                     "/accounts/" + a["account_id"], group="plan-change"))
-        if used and not a.get("tier"):
-            # the plan couldn't be told from the readings: ask the admin, one click
+        if used and (not a.get("tier") or a.get("tier_source") == "assumed"):
+            # the plan couldn't be told from the readings: ask the admin, one click (v4.69: meanwhile it counts as the
+            # smallest plan still possible, marked "assumed")
             least = {"max5": " (its readings say at least Max)", "pro": ""}.get(a.get("tier_at_least") or "", "")
-            items.append(_item("warn", "accounts", "Which plan is %s? It couldn't be detected from its readings yet%s, so its "
-                               "laptops get no %%." % (a["name"], least), "/accounts/" + a["account_id"], ask))
+            items.append(_item("warn", "accounts", "Which plan is %s? Claude doesn't report it and its readings don't show it "
+                               "yet%s, so it counts as %s for now (assumed)." % (a["name"], least,
+                                                                               PLAN_NAMES.get(a.get("tier"), a.get("tier") or "Pro")),
+                               "/accounts/" + a["account_id"], ask))
         elif used and a.get("tier_source") == "detected":
             items.append(_item("info", "accounts", "%s looks like %s (detected from its readings). Confirm it, or pick its "
                                "plan:" % (a["name"], PLAN_NAMES.get(a["tier"], a["tier"])), "/accounts/" + a["account_id"],

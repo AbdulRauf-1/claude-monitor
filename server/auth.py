@@ -145,6 +145,16 @@ def reset_lockouts():
 # sessions
 # --------------------------------------------------------------------------
 
+_DUMMY = []
+
+
+def _dummy_hash():
+    """A hash made once, checked against for a name that doesn't exist: the same time as a wrong password."""
+    if not _DUMMY:
+        _DUMMY.append(hash_password(secrets.token_urlsafe(16), rounds=ROUNDS))
+    return _DUMMY[0]
+
+
 def _digest(token):
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
@@ -152,14 +162,15 @@ def _digest(token):
 def login(conn, username, password, remember, ip, user_agent):
     """-> (token, error, retry_after). The same error for an unknown user
     and a wrong password, so names can't be probed."""
-    username = (username or "").strip()
+    username = (username if isinstance(username, str) else "").strip()     # (v4.69) a list / number: just wrong
+    password = password if isinstance(password, str) else ""
     wait = locked_for(ip, username)
     if wait:
         return None, "locked", wait
     row = conn.execute("SELECT * FROM admins WHERE username=?", (username,)).fetchone()
     if not row or not check_password(password or "", row["pw_hash"]):
         if not row:
-            check_password(password or "", hash_password("x", rounds=ROUNDS))   # same time either way
+            check_password(password or "", _dummy_hash())   # one check, like a real one (v4.69: hashing + checking took 2x)
         _note_failure(ip, username)
         return None, "wrong", locked_for(ip, username)
     _clear_failures(ip, username)

@@ -792,8 +792,14 @@ def resolve_tiers(accounts, all_gaps, fits):
             out[a.account_id] = TierInfo(a.override_tier, "override", "high")
     for a in accounts.values():
         if a.account_id not in out:
-            out[a.account_id] = detect_tier(by_acct.get(a.account_id, []),
-                                            weekly.budget if weekly else None)
+            d = detect_tier(by_acct.get(a.account_id, []), weekly.budget if weekly else None)
+            if not d.tier:
+                # (v4.69, 2026-12-07, the admin: "it should mark something first, if needed to be changed, then we can
+                # do that") a plan Claude doesn't report and the readings don't show yet: the smallest plan still
+                # possible - Pro unless the readings say at least Max - marked "assumed"; it never teaches the shared
+                # budget, and Claude's report, a detection or a person's pick replaces it
+                d = TierInfo(d.at_least or "pro", "assumed", "low", at_least=d.at_least)
+            out[a.account_id] = d
     return out
 
 
@@ -834,7 +840,7 @@ def _fit(accounts, readings, usage, since, budget_override, floor_usage=None):
     detect_gaps, _ = split_at_change(gaps(win, usage, approx_step=DETECT_APPROX_STEP, kinds=("weekly",)), accounts)
     tiers = resolve_tiers(accounts, detect_gaps, fits)
     firm = {aid: t.tier for aid, t in tiers.items()
-            if t.tier and (t.source not in ("detected", "changed") or t.confidence == "high")}
+            if t.tier and (t.source not in ("detected", "changed", "assumed") or t.confidence == "high")}
     firm.update(before)
     if len(firm) > len(known):
         fits = _apply_override({k: fit_budget(k, fit_gaps, firm, since, floor_gaps, agg.get(k)) for k in WINDOW}, budget_override)

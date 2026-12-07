@@ -104,7 +104,8 @@ def shared_unreported(seed):
         f.user("p%d" % i, [("cobalt", None)], tracked=False, hours=(8 + i, 20 + i), rate=4)
     f.type_readings("cobalt", hours=(9, 13, 18))
     r = f.run().compute()
-    return r["tiers"]["cobalt"].tier
+    t = r["tiers"]["cobalt"]
+    return t.tier, t.source
 
 
 def within(got, want, rel=0.10, abs_=0.3):
@@ -126,8 +127,11 @@ def main(n):
         rows["switching"].append((all(within(g, t) for g, t in sw), max(g / t for g, t in sw if t), "-"))
         g, t, c = dirty(s)
         rows["dirty (must be low + >= truth)"].append((c != "high" and g >= 0.95 * t, g / t if t else 0, c))
-        tier = shared_unreported(s)
-        rows["shared, plan unreported (never too small)"].append((tier in (None, "max20"), 1.0, tier or "unknown"))
+        tier, src = shared_unreported(s)
+        # never DETECTED smaller; (v4.69) when it can't be told it counts as the smallest plan still possible, marked
+        # "assumed" (low confidence, never in the shared budget) for a person to pick - the admin's "mark something first"
+        rows["shared, plan unreported (never too small)"].append((tier == "max20" or src == "assumed", 1.0,
+                                                                  "%s %s" % (tier or "unknown", src)))
     print("%-36s %8s %18s  %s" % ("scenario", "in tol.", "est/true min..max", "confidence"))
     for name, rs in rows.items():
         ratios = [r[1] for r in rs]
