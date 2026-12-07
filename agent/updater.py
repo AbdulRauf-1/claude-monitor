@@ -96,7 +96,7 @@ def _save_state(st):
     os.replace(tmp, UPDATE_STATE)
 
 
-def _get(url, token, timeout=30):
+def _get(url, token, timeout=30, limit=8 * 1024 * 1024):
     req = urllib.request.Request(url)
     if token:
         req.add_header("X-Api-Key", token)
@@ -106,7 +106,10 @@ def _get(url, token, timeout=30):
     except ImportError:
         opener = lambda r, timeout: urllib.request.urlopen(r, timeout=timeout)
     with opener(req, timeout=timeout) as resp:
-        return resp.read()
+        data = resp.read(limit + 1)                 # (3.3.18) never more than the caller expects
+    if len(data) > limit:
+        raise ValueError("answer from %s is bigger than %d bytes" % (url.split("?")[0], limit))
+    return data
 
 
 def fetch_manifest(server, token, timeout=15):
@@ -156,7 +159,7 @@ def notify(title, body):
             )
             env = dict(os.environ, CUM_T=title, CUM_B=body)
             subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], env=env, **NO_WINDOW,
-                           timeout=20, capture_output=True, creationflags=0x08000000)   # no console window
+                           timeout=20, capture_output=True)   # NO_WINDOW: no console window
         elif sys.platform == "darwin":
             subprocess.run(["osascript", "-e", 'display notification "%s" with title "%s"'
                             % (body.replace('"', "'"), title.replace('"', "'"))], timeout=20, capture_output=True)
@@ -252,7 +255,12 @@ def _unpack(data, dest):
             if not name.startswith(PACKAGE_DIR) or name.endswith("/"):
                 continue
             rel = name[len(PACKAGE_DIR):]
-            if not rel or rel.startswith(("/", "\\")) or ".." in rel.replace("\\", "/").split("/"):
+            # (3.3.18) also no backslash or drive ("agent/\\Windows\\x", "agent/D:x"), and the result must stay inside
+            if (not rel or rel.startswith(("/", "\\")) or "\\" in rel or ":" in rel
+                    or ".." in rel.split("/") or "" in rel.split("/")):
+                raise ValueError("unsafe path in package: %r" % name)
+            inside = os.path.realpath(os.path.join(dest, *rel.split("/")))
+            if not inside.startswith(os.path.realpath(dest) + os.sep):
                 raise ValueError("unsafe path in package: %r" % name)
             if rel == "config.json" or rel.startswith("state/"):
                 continue                                   # never replace the person's settings
@@ -267,11 +275,12 @@ def _unpack(data, dest):
 
 def _test_new(dest, expected):
     """The new code must import cleanly and report the expected version."""
-    code = ("import sys; sys.path.insert(0, r'%s'); sys.path.insert(0, r'%s');"
+    # (3.3.18) the folders go in as arguments, not into the code (an apostrophe in a user name broke it)
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); sys.path.insert(0, sys.argv[2]);"
             "import version, statusline, setup_statusline, shipper;"
-            "assert version.VERSION == %r, version.VERSION; print('ok')"
-            % (os.path.join(dest, "agent"), os.path.join(dest, "server"), expected))
-    r = subprocess.run([_python(), "-c", code], cwd=dest, capture_output=True, text=True, timeout=120, **NO_WINDOW)
+            "assert version.VERSION == sys.argv[3], version.VERSION; print('ok')")
+    r = subprocess.run([_python(), "-c", code, os.path.join(dest, "agent"), os.path.join(dest, "server"), expected],
+                       cwd=dest, capture_output=True, text=True, timeout=120, **NO_WINDOW)
     if r.returncode != 0 or "ok" not in r.stdout:
         raise RuntimeError("new version failed its self-test: %s" % (r.stderr.strip()[-400:] or r.stdout.strip()[-400:]))
 
@@ -393,16 +402,15 @@ def _relaunch_outside_agent_dir():
     script to a temp file and run that instead."""
     if os.environ.get("CUM_UPDATER_COPY") == "1":
         return None
-    tmp = os.path.join(tempfile.gettempdir(), "cum_updater_%d.py" % os.getpid())
+    # (3.3.18) a private folder of its own, and -I: nothing planted next to it in a shared temp folder runs
+    folder = tempfile.mkdtemp(prefix="cum_updater_")
+    tmp = os.path.join(folder, "cum_updater.py")
     shutil.copyfile(os.path.abspath(__file__), tmp)
     env = dict(os.environ, CUM_UPDATER_COPY="1", CUM_UPDATER_ROOT=ROOT)
     try:
-        return subprocess.call([_python(), tmp] + sys.argv[1:], env=env, **(NO_WINDOW if "--auto" in sys.argv else {}))
+        return subprocess.call([_python(), "-I", tmp] + sys.argv[1:], env=env, **(NO_WINDOW if "--auto" in sys.argv else {}))
     finally:
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def main():

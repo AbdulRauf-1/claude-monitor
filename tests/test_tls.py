@@ -58,18 +58,18 @@ class TestRetryOnlyOnACertificateError(unittest.TestCase):
 
     def setUp(self):
         self.calls = []
-        self.saved = urllib.request.urlopen
+        self.saved = tls._open
 
     def tearDown(self):
-        urllib.request.urlopen = self.saved
+        tls._open = self.saved
 
     def fake(self, fail):
-        def urlopen(req, timeout=None, context=None):
-            self.calls.append(context)
-            if fail and context is not tls.context(own_only=True):
+        def _open(req, timeout, ctx=None):
+            self.calls.append(ctx)
+            if fail and ctx is not tls.context(own_only=True):
                 raise fail
             return "response"
-        urllib.request.urlopen = urlopen
+        tls._open = _open
 
     def test_a_certificate_the_store_rejects_is_tried_with_our_roots_alone(self):
         err = ssl.SSLCertVerificationError(1, "certificate verify failed: certificate has expired")
@@ -90,6 +90,51 @@ class TestRetryOnlyOnACertificateError(unittest.TestCase):
         self.fake(None)
         tls.urlopen(urllib.request.Request("http://127.0.0.1:8787/x"), timeout=5)
         self.assertEqual(self.calls, [None])
+
+    def test_plain_http_to_another_computer_is_refused(self):
+        """(3.3.18) the token never travels unencrypted: http only to this computer"""
+        self.fake(None)
+        for url in ("http://monitor.example/ingest/usage", "http://10.0.0.5:8787/x", "ftp://monitor.example/x"):
+            with self.assertRaises(urllib.error.URLError):
+                tls.urlopen(urllib.request.Request(url), timeout=5)
+        self.assertEqual(self.calls, [])
+        self.assertTrue(tls.allowed("https://monitor.example/x") and tls.allowed("http://localhost:1/x"))
+
+
+class TestNoRedirect(unittest.TestCase):
+    """(3.3.18) a redirect is never followed: urllib would copy X-Api-Key to wherever it points"""
+
+    def test_a_redirect_comes_back_as_an_error_and_the_token_stays_home(self):
+        import http.server
+        import threading
+        seen = []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append((self.path, self.headers.get("X-Api-Key")))
+                if self.path == "/start":
+                    self.send_response(302)
+                    self.send_header("Location", "/elsewhere")
+                    self.end_headers()
+                else:
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b"ok")
+
+            def log_message(self, *a):
+                pass
+
+        srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            req = urllib.request.Request("http://127.0.0.1:%d/start" % srv.server_address[1], headers={"X-Api-Key": "t0ken"})
+            with self.assertRaises(urllib.error.HTTPError) as cm:
+                tls.urlopen(req, timeout=5)
+            self.assertEqual(cm.exception.code, 302)
+            self.assertEqual([p for p, _ in seen], ["/start"])
+        finally:
+            srv.shutdown()
+            srv.server_close()
 
 
 if __name__ == "__main__":

@@ -63,6 +63,19 @@ CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 
 # ---------------------------------------------------------------- state
 
+def _private_state():
+    """(3.3.18) Mac / Linux: state/ (account log with emails, the laptop's key) readable by its owner only."""
+    if os.name != "posix":
+        return
+    os.umask(0o077)
+    for d in (STATE_DIR, SL_STATE):
+        try:
+            os.makedirs(d, exist_ok=True)
+            os.chmod(d, 0o700)
+        except OSError:
+            pass
+
+
 def state_conn():
     os.makedirs(STATE_DIR, exist_ok=True)
     conn = sqlite3.connect(STATE_DB, timeout=30)
@@ -125,8 +138,9 @@ def extract(line, project):
         "msg_id": msg_id,
         "session_id": rec.get("sessionId"),
         "entrypoint": rec.get("entrypoint"),
-        "project": project,
-        "cwd": rec.get("cwd"),
+        # (3.3.18) only the folder's NAME leaves the laptop, never its path (user name, client folders)
+        "project": folder_name(rec.get("cwd")) or folder_name(project, encoded=True),
+        "cwd": folder_name(rec.get("cwd")),
         "ts": ts,
         "model": model,
         "input_tokens": inp,
@@ -178,6 +192,20 @@ def past_notices(files, history, sessions):
     return out
 
 
+def folder_name(path, encoded=False):
+    """The last part of a folder path ("C:\\Users\\alan\\Clients\\Acme" -> "Acme"). Claude Code's own
+    transcript folders are the whole path with "-" for separators: then the part after the last "-"."""
+    if not path or not isinstance(path, str):
+        return None
+    name = path.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+    if encoded:
+        name = name.rsplit("-", 1)[-1]
+    return name[:120] or None
+
+
+READ_MAX = 32 * 1024 * 1024        # (3.3.18) at most this much of one transcript per pass
+
+
 def read_new(path, start_offset):
     """Read complete lines from start_offset. Returns (lines, new_offset).
 
@@ -186,12 +214,13 @@ def read_new(path, start_offset):
     """
     with open(path, "rb") as fh:
         fh.seek(start_offset)
-        chunk = fh.read()
+        chunk = fh.read(READ_MAX)
     if not chunk:
         return [], start_offset
     cut = chunk.rfind(b"\n")
     if cut == -1:
-        return [], start_offset
+        # one line longer than READ_MAX can't be a usage record: step over it instead of stalling here
+        return [], start_offset + (len(chunk) if len(chunk) >= READ_MAX else 0)
     usable = chunk[: cut + 1]
     text = usable.decode("utf-8", errors="replace")
     return [l for l in text.split("\n") if l.strip()], start_offset + len(usable)
@@ -205,8 +234,14 @@ def post(url, payload, token, timeout=60):
     req.add_header("Content-Type", "application/json")
     if token:
         req.add_header("X-Api-Key", token)
+        # (3.3.18) this laptop's own key: the server learns it on first sight and from then on refuses
+        # reports for this laptop without it, so the shared token alone can't report as another laptop
+        req.add_header("X-Device-Secret", mylink.secret())
     with tls.urlopen(req, timeout=timeout) as resp:       # Let's Encrypt's roots carried along (tls.py)
-        return json.loads(resp.read().decode("utf-8"))
+        return json.loads(resp.read(RESPONSE_MAX).decode("utf-8"))
+
+
+RESPONSE_MAX = 4 * 1024 * 1024
 
 
 def post_with_retry(url, payload, token):
@@ -583,6 +618,7 @@ def main():
     ap.add_argument("--my-usage", action="store_true", help="open this laptop's own usage page in the browser")
     ap.add_argument("--hello", action="store_true", help="one short report with this computer's name (the setup's check)")
     args = ap.parse_args()
+    _private_state()
     if args.version:
         print("claude-usage-agent %s" % VERSION)
         return

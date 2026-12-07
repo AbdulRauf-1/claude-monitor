@@ -146,6 +146,12 @@ def samples(history=(), since_ms=0, d=None, why=None):
         cands = orgs.get(org) or set()
         if len(cands) == 1:
             acct = next(iter(cands))
+            # (3.3.18) the desktop app was signed in to ANOTHER account then, one with no organization on file yet
+            # (its first session there): they share this organization and the sample is that account's (Alan,
+            # 2026-12-04: zinc's 60% filed under indigo, the only account on file for the shared org)
+            at = _desktop_at(history, t)
+            if at and at != acct and at not in mapped:
+                acct = at
         else:
             # several accounts share the org: the one signed in then; an org
             # not on file: the account signed in then, unless that account is

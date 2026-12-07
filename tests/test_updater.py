@@ -49,6 +49,13 @@ class TestUpdater(unittest.TestCase):
             updater._unpack(evil, self.dir)
         self.assertFalse(os.path.exists(os.path.join(os.path.dirname(self.dir), "evil.py")))
 
+    def test_unpack_refuses_backslash_and_drive_paths(self):
+        """(3.3.18) "agent/\\Windows\\x.py" and "agent/D:x.py" would land outside the folder on Windows"""
+        for bad in ("claude-usage-agent/agent/\\Windows\\x.py", "claude-usage-agent/agent/D:x.py",
+                    "claude-usage-agent/agent\\..\\..\\x.py"):
+            with self.assertRaises(ValueError, msg=bad):
+                updater._unpack(make_zip({"claude-usage-agent/agent/ok.py": "x=1", bad: "boom"}), self.dir)
+
     def test_unpack_never_replaces_settings_or_history(self):
         pkg = make_zip({"claude-usage-agent/agent/version.py": 'VERSION = "9.9.9"',
                         "claude-usage-agent/config.json": '{"token": "from-package"}',

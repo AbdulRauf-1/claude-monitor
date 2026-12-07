@@ -17,6 +17,7 @@ Used by both installers.
 
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -24,6 +25,12 @@ ROOT = os.path.dirname(HERE)
 SETTINGS = os.path.expanduser("~/.claude/settings.json")
 CONFIG = os.path.join(ROOT, "config.json")
 MARK = "statusline.py"
+# (3.3.18) ours = statusline.py inside an "agent" folder (every install of ours), not a person's own statusline.py
+OURS = re.compile(r"[\\/]agent[\\/]statusline\.py", re.I)
+
+
+def _ours_cmd(cmd):
+    return bool(cmd) and bool(OURS.search(cmd))
 
 
 def _load(path):
@@ -49,7 +56,7 @@ def our_command(*extra):
 
 
 def _is_ours(entry):
-    return any(MARK in (h.get("command") or "") for h in (entry or {}).get("hooks", []))
+    return any(_ours_cmd(h.get("command") or "") for h in (entry or {}).get("hooks", []))
 
 
 def _set_hook(settings, on):
@@ -79,7 +86,7 @@ def install():
     cfg = _load(CONFIG)
     current = settings.get("statusLine") or {}
     cmd = current.get("command") if isinstance(current, dict) else None
-    if cmd and MARK not in cmd:
+    if cmd and not _ours_cmd(cmd):
         cfg["chain_statusline"] = cmd
         _save(CONFIG, cfg)
         print("Kept your existing status line; it still shows, with limits recorded alongside.")
@@ -97,7 +104,7 @@ def uninstall():
     except ValueError:
         return 0
     cur = settings.get("statusLine") or {}
-    if isinstance(cur, dict) and MARK in (cur.get("command") or ""):
+    if isinstance(cur, dict) and _ours_cmd(cur.get("command") or ""):
         cfg = _load(CONFIG)
         prev = cfg.pop("chain_statusline", None)
         if prev:

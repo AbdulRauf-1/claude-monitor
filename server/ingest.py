@@ -172,7 +172,21 @@ def event(e):
             return None
         out[k] = v
     out["acct_src"] = e.get("acct_src") if e.get("acct_src") in ("session", "log", "guess") else None
+    # (v4.67) only the folder's name, never its path (user names, client folders): agents before 3.3.18 sent it
+    if out.get("cwd"):
+        out["cwd"] = folder_name(out["cwd"])
+        out["project"] = out["cwd"]
+    elif out.get("project"):
+        out["project"] = folder_name(out["project"], encoded=True)
     return out
+
+
+def folder_name(path, encoded=False):
+    """"C:\\Users\\alan\\Clients\\Acme" -> "Acme"; a Claude Code folder name ("C--Users-alan-Clients-Acme") -> "Acme"."""
+    name = (path or "").replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+    if encoded:
+        name = name.rsplit("-", 1)[-1]
+    return name[:120] or None
 
 
 def events(v):

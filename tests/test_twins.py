@@ -15,7 +15,7 @@ import doctor  # noqa: E402
 import store  # noqa: E402
 
 NOW = datetime(2026, 11, 25, 9, 0, tzinfo=timezone.utc)
-OLD, NEW = "desktop-e1testb-42a950ed", "desktop-01testa-c20d5da1"
+OLD, NEW = "desktop-e1testb-42a950ed", "desktop-01testa-0d0d0d04"
 
 
 class TestNames(unittest.TestCase):

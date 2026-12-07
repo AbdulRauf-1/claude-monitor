@@ -867,7 +867,7 @@ class TestIngest(unittest.TestCase):
 
 
 class TestDesktopOnlyAccount(unittest.TestCase):
-    """01f00ad1 (wade-pc-office), 2026-10-21: an account used from one laptop
+    """0c0c0c03 (wade-pc-office), 2026-10-21: an account used from one laptop
     in the desktop app only, whose app writes a sample every ~12 hours. Its
     weekly reset was never seen within 6 h (all its weekly readings were
     dropped), its plan wasn't detected (no %), and its 5-hour limit was taken

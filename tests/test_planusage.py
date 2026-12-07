@@ -90,7 +90,7 @@ class TestDesktopDataFolder(unittest.TestCase):
 
 
 class TestLooseWeeklyReset(unittest.TestCase):
-    """01f00ad1 (wade-pc-office), 2026-10-21: its desktop app writes a few
+    """0c0c0c03 (wade-pc-office), 2026-10-21: its desktop app writes a few
     samples a day, so no weekly reset was ever seen within 6 h and every
     weekly reading was thrown away - no plan, no %. Loose drops, laid on one
     week, place the reset."""
@@ -164,12 +164,40 @@ class TestWeeklyWindows(unittest.TestCase):
         rows = [("a", t, 10.0, 40.0 + i) for i, t in enumerate(every(T0 + timedelta(days=2), 8))]
         self.assertFalse([r for r in spu.readings(rows, {}, {}, {}) if r[1] == "weekly"])
 
-    def test_early_reset_moves_the_schedule(self):
-        known = [T0]                                    # resets were Tuesdays 13:00
-        early = T0 + timedelta(days=10, hours=5)        # Anthropic reset early on a Friday 18:00
+    def test_one_reset_off_the_schedule_keeps_the_schedule(self):
+        """(v4.68, 2026-12-07) a reset someone redeemed (Claude's reset option) puts the week back to 0% and keeps its
+        reset day and hour (the admin): one drop off the schedule doesn't move it - before v4.68 it did"""
+        known = [T0]                                    # resets are Tuesdays 13:00
+        early = T0 + timedelta(days=10, hours=5)        # a reset redeemed on a Friday 18:00
         s = [(early - timedelta(minutes=10), 70.0), (early + timedelta(minutes=5), 1.0)]
-        a = spu.weekly_anchor(s, known)
-        self.assertLess(abs(a - early), timedelta(minutes=10))
+        self.assertEqual(spu.weekly_anchor(s, known), T0)
+        # with no reset known, the regular drop seen first stays the schedule, not the redeem after it
+        reg = T0 + timedelta(days=7)
+        s2 = [(reg - timedelta(minutes=20), 80.0), (reg + timedelta(minutes=10), 1.0)] + s
+        self.assertLess(abs(spu.weekly_anchor(s2, []) - reg), timedelta(minutes=30))
+
+    def test_the_schedule_moves_when_two_drops_agree_on_a_new_time(self):
+        known = [T0]
+        moved = T0 + timedelta(days=10, hours=5)
+        s = []
+        for k in (0, 1):                                # the new time seen in two weeks running
+            t = moved + k * timedelta(days=7)
+            s += [(t - timedelta(minutes=10), 70.0), (t + timedelta(minutes=5), 1.0)]
+        self.assertLess(abs(spu.weekly_anchor(s, known) - (moved + timedelta(days=7))), timedelta(minutes=10))
+
+    def test_loose_drops_most_agree_on_win_over_a_redeemed_one(self):
+        """sparse samples: three weekly drops on Tuesday afternoons and one redeemed on a Friday - the Tuesday span
+        (before v4.68 the odd one made the reset unknown)"""
+        s = []
+        for k in range(3):
+            t = T0 + k * timedelta(days=7)
+            s += [(t - timedelta(hours=10), 80.0), (t + timedelta(hours=9), 4.0)]
+        odd = T0 + timedelta(days=17, hours=5)
+        s += [(odd - timedelta(hours=8), 60.0), (odd + timedelta(hours=8), 3.0)]
+        span = spu.loose_reset(sorted(s))
+        self.assertIsNotNone(span)
+        self.assertTrue(spu.fits_week(T0, *span))
+        self.assertFalse(spu.fits_week(odd, *span))
 
 
 class TestOutOfLineSamples(unittest.TestCase):
@@ -326,6 +354,68 @@ class TestHowAnAccountIsKnown(unittest.TestCase):
         self.assertEqual(self.f("t", "2026-10-11T00:00:00Z", [], {}), (None, "guess"))
 
 
+class TestReadingOfAnAccountJustLeft(unittest.TestCase):
+    """(v4.67, 2026-12-04) Alan Ravi Cherie's laptop moved from indigo (98%) to zinc; its next sample -
+    zinc's 60% - was filed under indigo. Nobody used indigo after that, so no later indigo sample showed
+    it was out of line: indigo showed a made-up new week at 60% until someone used it again."""
+
+    def setUp(self):
+        import db as sdb
+        self.sdb = sdb
+        self.dir = tempfile.mkdtemp()
+        self.old = sdb.DB_PATH
+        sdb.DB_PATH = os.path.join(self.dir, "t.db")
+        sdb.init()
+        self.c = sdb.connect()
+        self.t = datetime(2026, 12, 4, 15, 22, tzinfo=UTC)
+
+    def tearDown(self):
+        self.c.close()
+        self.sdb.DB_PATH = self.old
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def msgs(self, dev, acct, *minutes):
+        self.sdb.insert_events(self.c, dev, [{"msg_id": "%s-%s-%d" % (dev, acct, m), "ts": self.sdb.iso(self.t + timedelta(minutes=m)),
+                                              "usd": 0.5, "account_id": acct, "entrypoint": "claude-desktop", "acct_src": "log"}
+                                             for m in minutes])
+        self.c.commit()
+
+    def rows(self, sd):
+        t = self.t
+        return [("indigo", t - timedelta(hours=9), "alan", 10.0, 94.0), ("indigo", t - timedelta(hours=3), "alan", 0.0, 98.0),
+                ("indigo", t, "alan", 15.0, sd)]
+
+    def test_the_sample_after_the_switch_is_left_out_even_with_nobody_on_the_account_after(self):
+        self.msgs("alan", "indigo", -29, -40)
+        self.msgs("alan", "zinco", 3, 10, 15, 25)              # 15:25 on: zinc
+        self.assertEqual(spu.switched(self.c, self.rows(60.0)), {("indigo", self.t, "alan")})
+
+    def test_a_real_reset_with_the_laptop_still_on_the_account_stays(self):
+        self.msgs("alan", "indigo", 3, 10, 15)
+        self.assertEqual(spu.switched(self.c, self.rows(2.0)), set())
+
+    def test_a_small_drop_that_could_be_a_new_week_stays_unless_it_matches_the_other_account(self):
+        self.msgs("alan", "zinco", 3, 10, 15)
+        self.assertEqual(spu.switched(self.c, self.rows(8.0)), set())          # could be indigo's new week
+        rows = self.rows(8.0) + [("zinco", self.t + timedelta(minutes=50), "alan", 3.0, 9.0)]
+        rows.sort(key=lambda r: r[1])
+        self.assertEqual(spu.switched(self.c, rows), {("indigo", self.t, "alan")})   # it is zinc's 8-9%
+
+    def test_a_jump_up_stays(self):
+        """Hadley's slate really hit 100% and then he moved to cobalt (at 89%)"""
+        self.msgs("alan", "zinco", 3, 10, 15)
+        self.assertEqual(spu.switched(self.c, self.rows(100.0)), set())
+
+    def test_the_account_keeps_its_last_real_reading(self):
+        self.msgs("alan", "zinco", 3, 10, 15)
+        for aid, t, dev, fh, sd in self.rows(60.0):
+            self.c.execute("INSERT INTO plan_usage(account_id, device_id, t, five_hour, seven_day, received_at) VALUES(?,?,?,?,?,?)",
+                           (aid, dev, self.sdb.iso(t), fh, sd, self.sdb.iso(t)))
+        self.c.commit()
+        kept = [r for r in spu.load(self.c) if r[0] == "indigo"]
+        self.assertEqual([r[4] for r in kept], [94.0, 98.0])
+
+
 class TestAgentReadsTheDesktopApp(unittest.TestCase):
 
     def setUp(self):
@@ -354,6 +444,13 @@ class TestAgentReadsTheDesktopApp(unittest.TestCase):
         self.assertEqual([(s["account_id"], s["seven_day"], s["five_hour"]) for s in ss],
                          [("acct-a", 40.0, 10.0), ("acct-c", 41.0, 12.0), ("acct-a", None, 15.0)])
         self.assertTrue(ss[0]["t"].startswith("2026-10-17T12:00:00"))
+
+    def test_an_account_new_on_this_laptop_sharing_the_org_gets_its_own_sample(self):
+        """(3.3.18) the org is on file under acct-a only, but the desktop app was signed in to acct-new (its first
+        session here, no folder yet): the two share the org and the sample is acct-new's (Alan, 2026-12-04)"""
+        hist = [{"src": "desktop", "id": "acct-new", "at": "2026-10-17T11:00:00Z"}]
+        ss = apu.samples(hist, d=self.d)
+        self.assertEqual([s["account_id"] for s in ss if s["seven_day"] == 40.0], ["acct-new"])
 
     def test_org_of_several_accounts_without_a_log_is_skipped(self):
         why = {}
@@ -412,6 +509,26 @@ class TestAgentReadsTheDesktopApp(unittest.TestCase):
 
     def test_no_desktop_app_means_nothing(self):
         self.assertEqual(apu.samples([], d=os.path.join(self.home, "nothing")), [])
+
+
+
+class TestFableReset(unittest.TestCase):
+    """(v4.68) a Fable reset someone redeemed: a Fable reading lower than the week's high starts the week again"""
+
+    def test_a_lower_reading_after_the_limit_clears_it(self):
+        import importlib
+        sys.path.insert(0, os.path.join(ROOT, "server"))
+        fable = importlib.import_module("fable")
+        t0 = datetime(2026, 12, 1, 13, tzinfo=UTC)
+        use = [(t0 + timedelta(hours=h), 10.0, "lap") for h in (2, 5, 9, 30, 31)]
+        rd = [{"at": t0 + timedelta(hours=10), "percent": 100.0, "device": "lap", "resets_at": None, "source": "notice"},
+              {"at": t0 + timedelta(hours=29), "percent": 5.0, "device": None, "resets_at": None, "source": "typed"}]
+        w = fable._week(use, {("lap", "fable"): 5}, rd, t0, t0 + timedelta(days=7), True, True, set(), "_removed")
+        self.assertFalse(w["limit"])
+        self.assertEqual((w["reset_from"], w["reported"]), (100.0, 5.0))
+        self.assertTrue(w["reset_at"].startswith("2026-12-02T18"))
+        self.assertGreater(w["account"], 5.0)                              # the use after the reset counts on top
+        self.assertLess(w["account"], 100.0)
 
 
 if __name__ == "__main__":

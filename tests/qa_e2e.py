@@ -28,8 +28,8 @@ PKG = os.path.join(ROOT, "dist", "claude-usage-agent")
 TOKEN = "e2e-token-not-secret"
 ADMIN_PW = "e2e-admin-password"
 RESULTS = []
-ACCT = {"indigo": ("0b5e89ed-0000-4000-8000-000000000001", "indigo@example.com", "default_claude_max_20x"),
-        "cobalt": ("308cde73-0000-4000-8000-000000000002", "cobalt@example.com", "default_claude_max_20x"),
+ACCT = {"indigo": ("0a11ce01-0000-4000-8000-000000000001", "indigo@example.com", "default_claude_max_20x"),
+        "cobalt": ("0b0b0b02-0000-4000-8000-000000000002", "cobalt@example.com", "default_claude_max_20x"),
         "team": ("7a7a7a7a-0000-4000-8000-000000000003", "team@example.com", "default_claude_pro"),
         "noplan": ("9d9d9d9d-0000-4000-8000-000000000004", "farley@example.com", None),
         # Claude reports Pro as default_claude_ai (2026-10-30)
@@ -1152,7 +1152,7 @@ def main():
         step("S56 laptops are never above Claude's own 5-hour reading of a window",
              all(sum(w["devices"].values()) <= max(w["account"] or 0, w["reported"] or 0) + 0.5 for w in rec56 if w["account"] is not None)
              and any(w["reported"] is not None for w in old56), rec56)
-        code56, h56 = srv.call("/api/v3/history?tz=299")            # (History keeps its numbers 60 s per time zone)
+        code56, h56 = srv.call("/api/v3/history?tz=345")            # (History keeps its numbers 60 s per time zone - quarter hours since v4.67)
         hh56 = next((a for a in (h56 or {}).get("accounts") or [] if a["account_id"] == id56), {})
         # (a new account whose weekly reset isn't known yet has no weeks in History - its 30 days count)
         f56 = ((hh56.get("weeks") or [{}])[-1].get("five") if hh56.get("weeks") else hh56.get("five_month")) or {}
@@ -1299,6 +1299,23 @@ def main():
         js70 = urllib.request.urlopen(urllib.request.Request(srv.base + "/app/app.js", headers={"Cookie": srv.cookie}), timeout=20).read().decode("utf-8")
         step("S70 the app names silent laptops on account cards and never says 'nobody used it'",
              "Not reporting: " in js70 and "Laptops not reporting now: " in js70 and "nobody used it" not in js70)
+
+        # S71 (2026-12-04 security review) each laptop's own key: a real agent sends it with every report, the server
+        # learns it and then refuses a report for that laptop that carries only the shared token (forged); paths
+        # never leave the laptop - only folder names are stored
+        l70.messages(1, at=datetime.now(timezone.utc) - timedelta(minutes=5), session="d71")
+        l70.ship()
+        key71 = srv.sql("SELECT secret_hash FROM devices WHERE device_id=?", id70)
+        fake71 = urllib.request.Request(srv.base + "/ingest/usage", data=json.dumps({"device_id": id70, "label": "Forged", "events": []}).encode(),
+                                        method="POST", headers={"Content-Type": "application/json", "X-Api-Key": TOKEN})
+        try:
+            code71 = urllib.request.urlopen(fake71, timeout=20).status
+        except urllib.error.HTTPError as exc:
+            code71 = exc.code
+        step("S71 a real agent's own key is learned and a report with the token alone is refused for that laptop",
+             bool(key71 and key71[0][0]) and code71 == 403, (bool(key71 and key71[0][0]), code71))
+        paths71 = srv.sql("SELECT count(*) FROM usage_events WHERE cwd LIKE '%/%' OR instr(cwd, char(92)) > 0 OR project LIKE '%--%'")
+        step("S71 no stored message carries a folder path, only folder names", paths71[0][0] == 0, paths71)
 
         # S61 a real laptop whose setup name is a person's full name: shown under that name, on its account
         l61 = Laptop(scratch, "Nadine Keller", srv)
@@ -1579,6 +1596,75 @@ def main():
         step("S47 a reset that fits them is kept, with who set it", code_ok == 200 and (x.get("weekly_reset_set") or {}).get("by") == "admin",
              (code_ok, x.get("weekly_reset_set")))
         srv.call("/api/v3/accounts/update", {"account_id": ACCT["limit"][0], "weekly_reset": None})
+
+        # S72 (v4.67, 2026-12-04, indigo 98% -> 60%) a laptop moves from account A (98%) to account B; the desktop
+        # app's next reading - B's 60% - arrives filed under A, and nobody uses A after that. A keeps its own last
+        # reading (98%) and its week; it does not turn into a made-up new week at 60%. Through the real server:
+        # the laptop's messages (desktop app, account known from its log) and readings come in by HTTP.
+        def post72(path, body):
+            req = urllib.request.Request(srv.base + path, data=json.dumps(body).encode(), method="POST",
+                                         headers={"Content-Type": "application/json", "X-Api-Key": TOKEN,
+                                                  "X-Device-Secret": "s72-" + "k" * 40})
+            try:
+                return urllib.request.urlopen(req, timeout=30).status
+            except urllib.error.HTTPError as exc:
+                return exc.code
+        now72 = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+        a72 = {"id": "72a72a72-0000-4000-8000-0000000000aa", "email": "left@example.com", "name": "Left", "plan": "default_claude_ai"}
+        b72 = {"id": "72b72b72-0000-4000-8000-0000000000bb", "email": "moved@example.com", "name": "Moved", "plan": "default_claude_ai"}
+        ev72 = lambda acct, mins: [{"msg_id": "s72-%s-%d" % (acct["id"][:4], m), "ts": iso(now72 + timedelta(minutes=m)), "model": "claude-opus-5-5",
+                                    "input_tokens": 10, "output_tokens": 50, "usd": 0.2, "weighted": 0.2, "account_id": acct["id"],
+                                    "entrypoint": "claude-desktop", "acct_src": "log"} for m in mins]
+        codes72 = [post72("/ingest/usage", {"device_id": "s72-laptop-0000aaaa", "label": "Switcher 72", "account": a72,
+                                            "events": ev72(a72, (-300, -240, -200, -120, -80))}),
+                   post72("/ingest/usage", {"device_id": "s72-laptop-0000aaaa", "label": "Switcher 72", "account": b72,
+                                            "events": ev72(b72, (-20, -15, -10, -5))}),
+                   post72("/ingest/plan-usage", {"device_id": "s72-laptop-0000aaaa", "samples": [
+                       {"t": iso(now72 - timedelta(hours=31)), "account_id": a72["id"], "five_hour": 50, "seven_day": 70},
+                       {"t": iso(now72 - timedelta(hours=29)), "account_id": a72["id"], "five_hour": 1, "seven_day": 1},    # its real reset
+                       {"t": iso(now72 - timedelta(minutes=300)), "account_id": a72["id"], "five_hour": 5, "seven_day": 94},
+                       {"t": iso(now72 - timedelta(minutes=90)), "account_id": a72["id"], "five_hour": 0, "seven_day": 98},
+                       {"t": iso(now72 - timedelta(minutes=23)), "account_id": a72["id"], "five_hour": 15, "seven_day": 60}]})]
+        x72 = next((a for a in srv.state()["accounts"] if a["account_id"] == a72["id"]), {}) or {}
+        w72 = x72.get("weekly") or {}
+        step("S72 the reading of an account a laptop just left stays its own (98%), not the next account's 60% as a new week",
+             codes72 == [200, 200, 200] and w72.get("reported") == 98.0 and w72.get("window_known") is not False,
+             (codes72, w72.get("reported"), w72.get("reported_at"), w72.get("window_start")))
+
+        # S73 (v4.68, 2026-12-07, cobalt 97% -> 33%) a weekly reset someone redeemed (Claude's reset option): the week
+        # goes back to 0% and keeps its reset time. Claude's own next reading (one is enough) restarts the account
+        # from there; the week still ends at the same time; its laptops count from the reset, never above the account
+        a73 = {"id": "73a73a73-0000-4000-8000-0000000000cc", "email": "redeem@example.com", "name": "Redeem", "plan": "default_claude_ai"}
+        n73 = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+        def post73(path, body):
+            req = urllib.request.Request(srv.base + path, data=json.dumps(body).encode(), method="POST",
+                                         headers={"Content-Type": "application/json", "X-Api-Key": TOKEN,
+                                                  "X-Device-Secret": "s73-" + "k" * 40})
+            try:
+                return urllib.request.urlopen(req, timeout=30).status
+            except urllib.error.HTTPError as exc:
+                return exc.code
+        ev73 = lambda mins: [{"msg_id": "s73-%d" % m, "ts": iso(n73 + timedelta(minutes=m)), "model": "claude-opus-5-5", "input_tokens": 10,
+                              "output_tokens": 50, "usd": 2.0, "weighted": 2.0, "account_id": a73["id"], "entrypoint": "claude-desktop",
+                              "acct_src": "log"} for m in mins]
+        smp73 = lambda pairs: [{"t": iso(n73 - timedelta(minutes=m)), "account_id": a73["id"], "five_hour": 5, "seven_day": p} for m, p in pairs]
+        c73 = [post73("/ingest/usage", {"device_id": "s73-laptop-0000cccc", "label": "Redeemer 73", "account": a73,
+                                        "events": ev73((-1500, -1000, -400, -200, -100, -30))}),
+               post73("/ingest/plan-usage", {"device_id": "s73-laptop-0000cccc", "samples": smp73(
+                   ((31 * 60, 70), (29 * 60, 1), (20 * 60, 40), (3 * 60, 97)))})]
+        w73a = (next((a for a in srv.state()["accounts"] if a["account_id"] == a73["id"]), {}) or {}).get("weekly") or {}
+        c73.append(post73("/ingest/plan-usage", {"device_id": "s73-laptop-0000cccc", "samples": smp73(((10, 12),))}))
+        w73 = (next((a for a in srv.state()["accounts"] if a["account_id"] == a73["id"]), {}) or {}).get("weekly") or {}
+        step("S73 a redeemed weekly reset: the account starts again from Claude's next reading (12%), not the 97% before it",
+             c73 == [200, 200, 200] and w73a.get("reported") == 97.0 and w73.get("reported") == 12.0 and w73.get("early_reset")
+             and w73.get("early_from") == 97.0, (c73, w73a.get("reported"), w73.get("reported"), w73.get("early_reset"), w73.get("early_from")))
+        step("S73 the week keeps its reset time after a redeemed reset",
+             bool(w73a.get("resets_at")) and w73.get("resets_at") == w73a.get("resets_at"), (w73a.get("resets_at"), w73.get("resets_at")))
+        p73 = lambda v: datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+        step("S73 its laptops count from the reset (after the 97% reading) and never above the account",
+             w73.get("window_start") and n73 - timedelta(hours=3, minutes=1) <= p73(w73["window_start"]) <= n73
+             and sum(d.get("percent") or 0 for d in w73.get("devices") or []) <= (w73.get("account_now_at_least") or 0) + 0.5,
+             (w73.get("window_start"), [d.get("percent") for d in w73.get("devices") or []], w73.get("account_now_at_least")))
 
         # S29 the new pages answer
         step("S29 Health page answers", page("/health")[0] == 200)

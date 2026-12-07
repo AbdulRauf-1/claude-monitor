@@ -30,6 +30,7 @@ WEEKS = 4                          # this week and the three before it
 DAYS = 30
 WEEK = timedelta(days=7)
 MATCH = timedelta(minutes=90)      # a reading's reset this close to a week's end is that week's
+CACHE_MAX = 8
 CACHE_SECONDS = 60
 _cache = {}
 _lock = threading.Lock()
@@ -49,6 +50,7 @@ def history(conn, tz_minutes=0, now=None):
     """The whole history (every account), cached a minute per time zone."""
     try:
         tz = max(-14 * 60, min(14 * 60, int(tz_minutes)))
+        tz = int(round(tz / 15.0)) * 15                 # (v4.67) every real zone is on a quarter hour
     except (TypeError, ValueError):
         tz = 0
     if now is None:
@@ -61,6 +63,8 @@ def history(conn, tz_minutes=0, now=None):
     if now is None:
         with _lock:
             _cache[tz] = (time.time(), value)
+            while len(_cache) > CACHE_MAX:                  # (v4.67) not one full build per zone kept for ever
+                del _cache[min(_cache, key=lambda k: _cache[k][0])]
     return value
 
 

@@ -720,6 +720,7 @@ function acctCard(a, devs, off) {
       <div class="afig"><b class="num"${w.over_limit ? ' style="color:var(--bad)"' : ''}>${f.text}</b><small title="${esc(f.note)}">${esc(shortNote(w))}</small></div></div>
     <div class="ameta">${resets}${five}</div>
     ${newWeek(w) ? `<div class="ameta">${newWeekChip(w)}${lastWeekText(newWeek(w)) ? `<span>${esc(lastWeekText(newWeek(w)))}</span>` : ''}</div>` : ''}
+    ${resetUsedLine(w)}
     ${f.range ? `<div class="ameta range-line"><span class="muted" title="${esc(f.note)}">${esc(RANGE_LINE)}</span></div>` : ''}
     ${noReadingHint(a, devs)}
     ${silentHint(a, devs, rows.some(r => r.pct !== null && r.pct !== undefined))}
@@ -733,6 +734,14 @@ function acctCard(a, devs, off) {
 // (2026-12-01) no reading from Claude this week: which laptop can give one. The desktop app checks the
 // account's % by itself only for a day after its icon next to the clock was opened (Anthropic's setting);
 // opening it on a laptop signed in to the account brings a reading within minutes.
+// (v4.68, 2026-12-07) Claude lets a person redeem a weekly reset (a full one, or a Fable one that gives back the
+// week's Fable use); the week keeps its usual reset day. Seen from Claude's own reading coming down within the week.
+const RESET_TIP = "Claude's own reading came down within the week: a weekly reset was redeemed (it puts the week back to 0%), or Claude reset the limit. The week still ends at its usual time; laptops count from the reset";
+function resetUsedLine(w) {
+  if (!w || !w.early_reset) return '';
+  const from = w.early_from !== null && w.early_from !== undefined ? pct(w.early_from) + ' → ' : '';
+  return `<div class="ameta"><span class="chip accent" title="${esc(RESET_TIP)}">Reset used this week · ${esc(from + pct(w.reported))}</span></div>`;
+}
 // (2026-12-03) a laptop that stopped reporting: its use since then reaches no account until it reports
 // again (it then sends everything). Longer than a night off, so a morning doesn't flag every laptop.
 const SILENT_CARD_H = 16;
@@ -1056,7 +1065,7 @@ function pageAccount(id) {
     `<div class="card"><div class="split"><div>${ring(ringParts, 100, center, w.over_limit ? 'limit reached' : 'whole account')}</div><div>
       <div class="legend" style="margin-top:0">${parts.map(p => `<span><i class="sw" style="background:${p.color}"></i>${esc(p.label)} <b>${pct(p.value)}</b></span>`).join('')}</div>
       <div class="stats">${stats.map(s => `<div class="stat"><div class="k">${s[0]}</div><div class="v num">${s[1]}</div></div>`).join('')}</div>
-      ${w.window_known ? `<p class="small">${resetSpan(w, false, 'Week resets in')}.${w.resets_range ? ` <span class="muted" title="${esc(weekReset(w).title)}">Claude hasn't been seen resetting this account's week to the hour yet, so it is a range (exact times on hover); the next reading after the reset shows it.</span>` : ''} ${w.reported !== null && w.reported !== undefined ? `Last exact reading: ${pct(w.reported)}, ${ago(w.reported_at)}${grown(w) !== null ? ' (since then estimated from every message)' : ''}.` : 'No exact reading since the week reset yet: until one comes, it is estimated from every message.'}${w.early_reset ? ' Anthropic reset this account\'s limits early this week.' : ''}</p>` : `<p class="small">No % from /usage this week - add one below.</p>`}
+      ${w.window_known ? `<p class="small">${resetSpan(w, false, 'Week resets in')}.${w.resets_range ? ` <span class="muted" title="${esc(weekReset(w).title)}">Claude hasn't been seen resetting this account's week to the hour yet, so it is a range (exact times on hover); the next reading after the reset shows it.</span>` : ''} ${w.reported !== null && w.reported !== undefined ? `Last exact reading: ${pct(w.reported)}, ${ago(w.reported_at)}${grown(w) !== null ? ' (since then estimated from every message)' : ''}.` : 'No exact reading since the week reset yet: until one comes, it is estimated from every message.'}${w.early_reset ? ' ' + esc(`This week's limit was reset early${w.early_from !== null && w.early_from !== undefined ? ` (Claude's reading came down from ${pct(w.early_from)} to ${pct(w.reported)})` : ''}: a weekly reset was redeemed (it puts the week back to 0%), or Claude reset it. The week still ends at its usual time, and its laptops count from the reset.`) : ''}</p>` : `<p class="small">No % from /usage this week - add one below.</p>`}
       ${newWeek(w) ? `<div class="note info"><b>New week</b>: it reset <span${resetTip(newWeek(w))}>${esc(resetAgo(newWeek(w)))}</span>${lastWeekText(newWeek(w)) ? ' - ' + esc(lastWeekText(newWeek(w))) : ''}. ${w.tracked_units > 0 ? 'Since then it is counted from every message.' : 'No laptop with the monitor has used it since.'}${w.reported === null || w.reported === undefined ? " Claude hasn't sent a reading of the new week yet." : ''} Earlier weeks are on <a href="/history" data-link>History</a>.</div>` : ''}
       ${silentHint(a, S.data.devices || [], devs.some(d => d.percent > 0))}
       ${resetForm(a)}
@@ -2166,7 +2175,7 @@ function fableChip(a) {
   if (!f || !fableOn()) return '';
   const live = f.limit && f.end && new Date(f.end) > new Date();
   return `<div class="ameta"><span class="chip fab${live ? ' fab-hit' : ''}" title="${esc(FABLE_TIP)}">Weekly · Fable ${f.account === null || f.account === undefined ? `· ${cnt(f.messages)} msg${f.messages === 1 ? '' : 's'}` : esc(fableText(f))}</span>
-    <span>${esc(fableWhen(f))}${f.end ? ` · <span title="${esc(when(f.end))}">resets in ${esc(until(f.end))}</span>` : ''}</span></div>`;
+    <span>${esc(fableWhen(f))}${f.end ? ` · <span title="${esc(when(f.end))}">resets in ${esc(until(f.end))}</span>` : ''}</span>${f.reset_at ? `<span class="chip accent" title="${esc(`A Fable reset was redeemed ${when(f.reset_at)}: the Fable week counts again from there`)}">Fable reset used${f.reset_from !== null && f.reset_from !== undefined ? ' · from ' + esc(pct(f.reset_from)) : ''}</span>` : ''}</div>`;
 }
 function fableCard(a) {
   const f = a.fable;

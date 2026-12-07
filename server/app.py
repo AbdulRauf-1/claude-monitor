@@ -546,6 +546,10 @@ class Handler(BaseHTTPRequestHandler):
 
         conn = db.connect()
         try:
+            if path in ("/ingest/usage", "/ingest/plan-usage", "/ingest/limits") and payload.get("device_id"):
+                refusal = self._device_key(conn, payload["device_id"])
+                if refusal:
+                    return self._send(403, {"error": refusal})
             laptop_back = None
             if path == "/ingest/usage" and payload.get("setup") and payload.get("device_id"):
                 # the setup was run again on a laptop the admin removed / deleted: it's back
@@ -924,6 +928,28 @@ class Handler(BaseHTTPRequestHandler):
                 return "Claude's own readings put this account's weekly reset at %s UTC" % r.strftime("%a %H:%M")
         return None
 
+    def _is_owner(self):
+        return not self.viewer or self.viewer.get("role") == "owner"
+
+    def _device_key(self, conn, did):
+        """(v4.67) Each laptop's own key (agent 3.3.18+ sends X-Device-Secret on every report): learned on first
+        sight, from then on required - so the shared token alone can't report as another laptop, bring a removed
+        one back or change its numbers. A laptop without a key yet (older agent, or brand new) is still accepted.
+        Returns a refusal text, or None."""
+        key = self.headers.get("X-Device-Secret") or ""
+        row = conn.execute("SELECT secret_hash FROM devices WHERE device_id=?", (did,)).fetchone()
+        if not row:
+            return None                                     # a new laptop: its key is learned on its next report
+        h = hashlib.sha256(key.encode("utf-8")).hexdigest() if 32 <= len(key) <= 200 else None
+        if row["secret_hash"]:
+            if not h or not hmac.compare_digest(row["secret_hash"], h):
+                return "this laptop's own key doesn't match"
+            return None
+        if h:
+            with conn:
+                conn.execute("UPDATE devices SET secret_hash=? WHERE device_id=? AND secret_hash IS NULL", (h, did))
+        return None
+
     def _state_for(self, conn):
         """The app's data: everything, for the signed-in admin (the weekly
         Fable limit left out when they hid it)."""
@@ -1042,7 +1068,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _account_name(self):
         """Name an account from the dashboard. The desktop app only reveals
-        account ids, so a new account shows as "Account 308cde73" until named.
+        account ids, so a new account shows as "Account 0b0b0b02" until named.
         Same guard as manual readings."""
         if os.environ.get("CUM_DASHBOARD_WRITES") != "1":
             return self._send(403, {"error": "editing is disabled on this server"})
@@ -1178,7 +1204,7 @@ def main():
     global TOKEN
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=int(os.environ.get("CUM_PORT", 8787)))
-    ap.add_argument("--host", default=os.environ.get("CUM_HOST", "0.0.0.0"))
+    ap.add_argument("--host", default=os.environ.get("CUM_HOST", "127.0.0.1"))     # (v4.67) not every interface
     ap.add_argument("--token", default=TOKEN,
                     help="shared secret devices must send as X-Api-Key")
     args = ap.parse_args()

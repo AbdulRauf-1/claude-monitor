@@ -563,6 +563,20 @@ ok(!(html['Overview'] || '').includes('class="card health') && (!state.health ||
     ok(!ecard.includes('–12%') && !ecard.includes('class="rng"'), 'With a reading from Claude: one figure again, no range')
   }
 }
+// 2026-12-07: a weekly reset someone redeemed (Claude's reset option) shows on the card and the account page
+{
+  vm.runInContext('S.data = JSON.parse(JSON.stringify(__state)); S.pages = {}; S.open = new Set()', Object.assign(ctx, { __state: state }));
+  if (vm.runInContext('!!S.data.accounts[0]', ctx)) {
+    vm.runInContext(`(() => { const w = S.data.accounts[0].weekly, n = Date.now();
+      Object.assign(w, { early_reset: true, early_from: 97, reported: 33, reported_at: new Date(n - 36e5).toISOString(), over_limit: false, near_limit: false,
+        range_low: null, window_known: true, resets_at: new Date(n + 31 * 36e5).toISOString() }); })()`, ctx);
+    const card = vm.runInContext('acctCard(S.data.accounts[0], S.data.devices)', ctx);
+    ok(card.includes('Reset used this week · 97% → 33%'), 'Redeemed reset: the card says a reset was used, from 97% to 33%');
+    ok(!bad(card), 'Redeemed reset (account card): renders cleanly');
+    vm.runInContext('S.data.accounts[0].weekly.early_reset = false', ctx);
+    ok(!vm.runInContext('acctCard(S.data.accounts[0], S.data.devices)', ctx).includes('Reset used'), 'No reset used: no such line');
+  }
+}
 // 2026-12-03: a laptop that stopped reporting (Dawson: silent 42 h while he used an account) is named on the card
 {
   vm.runInContext('S.data = JSON.parse(JSON.stringify(__state)); S.pages = {}; S.open = new Set()', Object.assign(ctx, { __state: state }));
@@ -570,6 +584,7 @@ ok(!(html['Overview'] || '').includes('class="card health') && (!state.health ||
   if (has) {
     vm.runInContext(`(() => {
       const a = S.data.accounts[0], d = S.data.devices[0], H = 36e5, n = Date.now();
+      for (const o of S.data.devices) if (o !== d) o.status = 'reporting';     // only this one is silent (real data has others)
       Object.assign(d, { label: 'Dawson Alan', name: 'Dawson Alan', twin: false, account_now: a.account_id, status: 'silent', last_seen: new Date(n - 42 * H).toISOString() });
     })()`, ctx);
     const card = vm.runInContext('acctCard(S.data.accounts[0], S.data.devices)', ctx);

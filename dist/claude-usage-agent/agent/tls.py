@@ -13,6 +13,7 @@ Python 3.8+ standard library only.
 
 import ssl
 import urllib.error
+import urllib.parse
 import urllib.request
 
 # ISRG Root X1 (valid to 2035-06-04)
@@ -86,16 +87,42 @@ def _cert_failed(exc):
     return isinstance(reason, ssl.SSLCertVerificationError) or isinstance(exc, ssl.SSLCertVerificationError)
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """(3.3.18) A redirect would carry the ingest token to wherever it points (urllib copies every
+    header): never follow one - the 3xx comes back as an error instead."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
+
+
+def allowed(url):
+    """(3.3.18) Only HTTPS leaves this computer; plain http only to the computer itself (tests)."""
+    p = urllib.parse.urlsplit(url)
+    return p.scheme == "https" or (p.scheme == "http" and (p.hostname or "") in LOCAL_HOSTS)
+
+
+def _open(req, timeout, ctx=None):
+    handlers = [_NoRedirect()]
+    if ctx is not None:
+        handlers.append(urllib.request.HTTPSHandler(context=ctx))
+    return urllib.request.build_opener(*handlers).open(req, timeout=timeout)
+
+
 def urlopen(req, timeout):
-    """urllib.request.urlopen with the certificates above (http:// is unchanged)."""
+    """urlopen with the certificates above; HTTPS only (http to this computer only), no redirects."""
     url = req.full_url if hasattr(req, "full_url") else str(req)
+    if not allowed(url):
+        raise urllib.error.URLError("refused: the server address must start with https:// (%s)" % url.split("?")[0][:120])
     if not url.lower().startswith("https:"):
-        return urllib.request.urlopen(req, timeout=timeout)
+        return _open(req, timeout)
     try:
-        return urllib.request.urlopen(req, timeout=timeout, context=context())
+        return _open(req, timeout, context())
     except urllib.error.HTTPError:
         raise
     except (urllib.error.URLError, ssl.SSLError) as exc:
         if not _cert_failed(exc):
             raise
-        return urllib.request.urlopen(req, timeout=timeout, context=context(own_only=True))
+        return _open(req, timeout, context(own_only=True))

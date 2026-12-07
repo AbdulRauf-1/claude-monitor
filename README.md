@@ -112,8 +112,9 @@ figures stay within tolerance.
 ```sh
 # a long random ingest token, shared with your laptops' agents
 export CUM_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
-# the first admin sign-in (password: 12+ characters); ignored once an admin exists
-export CUM_ADMIN_BOOTSTRAP="admin:choose-a-long-password"
+# the first admin sign-in, with a random password printed once - keep it; ignored once an admin exists
+ADMIN_PW="$(python3 -c 'import secrets; print(secrets.token_urlsafe(18))')"; echo "admin password: $ADMIN_PW"
+export CUM_ADMIN_BOOTSTRAP="admin:$ADMIN_PW"
 export CUM_DB="$PWD/usage.db"          # where the SQLite database lives
 export CUM_DASHBOARD_WRITES=1          # allow edits in the app
 export CUM_COOKIE_SECURE=0             # only for a plain-http try-out on localhost

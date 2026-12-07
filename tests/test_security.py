@@ -56,12 +56,14 @@ class TestValidation(unittest.TestCase):
         self.assertIsNone(ingest.when(1700000000))
 
     def test_what_the_real_agent_sends_passes_unchanged(self):
-        e = {"msg_id": "msg_01ABC", "session_id": "7d8693b5-3edd", "entrypoint": "claude-desktop", "project": "D--work-project",
-             "cwd": "D:\\work\\project", "ts": "2026-11-20T08:04:59.186Z", "model": "claude-opus-5-5", "input_tokens": 12,
+        e = {"msg_id": "msg_01ABC", "session_id": "7d8693b5-3edd", "entrypoint": "claude-desktop", "project": "D--Work-acme-app",
+             "cwd": "D:\\Work\\acme-app", "ts": "2026-11-20T08:04:59.186Z", "model": "claude-opus-5-5", "input_tokens": 12,
              "cache_write": 4000, "cache_read": 60000, "output_tokens": 800, "thinking_tokens": 0, "service_tier": "standard",
-             "raw_total": 64812, "weighted": 123.456, "usd": 0.123456, "account_id": "0b5e89ed-0000", "acct_src": "log"}
+             "raw_total": 64812, "weighted": 123.456, "usd": 0.123456, "account_id": "0a11ce01-0000", "acct_src": "log"}
         out = ingest.event(e)
-        self.assertEqual({k: out[k] for k in e}, e)
+        self.assertEqual({k: out[k] for k in e if k not in ("cwd", "project")}, {k: v for k, v in e.items() if k not in ("cwd", "project")})
+        # (v4.67) only the folder's name is kept, never the path
+        self.assertEqual((out["cwd"], out["project"]), ("acme-app", "acme-app"))
         self.assertIsNone(out["notice"])
         syn = ingest.event({"msg_id": "m2", "ts": "2026-11-20T08:05:00Z", "model": "<synthetic>", "notice": "You've hit your weekly limit"})
         self.assertEqual((syn["model"], syn["notice"], syn["usd"], syn["input_tokens"]), ("<synthetic>", "You've hit your weekly limit", 0.0, 0))
@@ -87,6 +89,18 @@ class Base(unittest.TestCase):
 
 
 class TestReports(Base):
+
+    def test_each_laptop_has_its_own_key(self):
+        """(v4.67) learned on first sight, then required: the shared token alone can't report as that laptop"""
+        k1, k2 = {"X-Device-Secret": "k" * 40}, {"X-Device-Secret": "z" * 40}
+        body = lambda: {"device_id": "sec-key", "label": "Key Laptop", "events": []}
+        call = lambda h: T.call("/ingest/usage", body(), key=T.TOKEN, cookie=None, headers=h)[0]
+        self.assertEqual(call({}), 200)                  # new laptop, older agent: accepted
+        self.assertEqual(call(k1), 200)                  # its key is learned
+        self.assertEqual(call(k1), 200)
+        self.assertEqual(call(k2), 403)                  # someone else's key
+        self.assertEqual(call({}), 403)                  # the token alone
+        self.assertEqual(T.call("/ingest/usage", dict(body(), setup=True), key=T.TOKEN, cookie=None)[0], 403)   # nor "setup"
 
     def test_markup_in_a_laptops_report_is_only_ever_data(self):
         evil = "<img src=x onerror=alert(1)>"
@@ -132,7 +146,7 @@ class TestReports(Base):
         lab, plat = c.execute("SELECT label, platform FROM devices WHERE device_id='sec-3'").fetchone()
         proj, cwd, model = c.execute("SELECT project, cwd, model FROM usage_events WHERE msg_id='sec-m3'").fetchone()
         c.close()
-        self.assertEqual((len(lab), plat, len(proj), cwd, len(model)), (120, None, 300, None, 120))
+        self.assertEqual((len(lab), plat, len(proj), cwd, len(model)), (120, None, 120, None, 120))
         for body in ({"device_id": {"a": 1}}, {"device_id": ""}, {"device_id": 5}, ["a", "list"]):
             for path in ("/ingest/usage", "/ingest/plan-usage", "/ingest/limits"):
                 self.assertEqual(self.post(path, body)[0], 400, (path, body))

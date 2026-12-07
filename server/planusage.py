@@ -34,6 +34,9 @@ SAMPLE_GAP = timedelta(minutes=15)  # the app samples about this often
 OUTLIER_RATE = 10.0                # weekly points an hour: faster than any account climbs
 OUTLIER_SPAN = timedelta(hours=6)  # ... and only between samples this close
 SWITCH_NEAR = timedelta(minutes=30)  # a laptop that sent another account's sample this close was switching
+# (v4.67) a laptop whose desktop-app messages this close to a sample all went to another account had switched
+MSG_NEAR = timedelta(minutes=30)
+FRESH_WEEK = 15      # a weekly % this high right after a drop isn't a new week's first reading
 
 
 def thin(rows, every=timedelta(hours=2)):
@@ -84,16 +87,42 @@ def weekly_anchor(samples, known):
     middle, 12:17 UTC, was taken; the real reset is 14:00 UTC, 7 pm PKT)."""
     spans = [(t1, t2) for (t1, p1), (t2, p2) in zip(samples, samples[1:])
              if p2 < p1 - DROP_WEEK and t2 - t1 <= TIGHT]
-    drops = [on_the_hour(*_narrow(spans))] if spans else []
+    # (v4.68, 2026-12-07) a drop off the account's schedule is a reset someone redeemed (Claude's reset option: the
+    # week back to 0%, its reset day and hour stay - the admin); the schedule moves only when two drops agree on a new
+    # time. Before, one off-schedule drop moved it (the redeem's hour became the account's weekly reset)
+    groups = _phase_groups(spans)
     if known:
         anchor = max(known)
-        if drops:
-            d = max(drops)
-            k = round((d - anchor) / WEEK)
-            if abs(d - (anchor + k * WEEK)) > ALIGN and d > anchor - WEEK:
-                anchor = d                       # the schedule moved (an early reset)
+        moved = [g for g in groups if len(g) >= 2 and not _same_phase(on_the_hour(*g[-1]), anchor)
+                 and on_the_hour(*g[-1]) > anchor - WEEK]
+        if moved:
+            anchor = on_the_hour(*_narrow(max(moved, key=lambda g: g[-1][1])))   # the schedule moved (twice seen)
         return anchor
-    return max(drops) if drops else None
+    if not groups:
+        return None
+    # the time most drops agree on; a tie goes to the older time (the schedule moves only when seen twice)
+    best = max(enumerate(groups), key=lambda x: (len(x[1]), -x[0]))[1]
+    return on_the_hour(*_narrow(best))
+
+
+def _same_phase(a, b, tol=ALIGN):
+    k = round((a - b) / WEEK)
+    return abs(a - (b + k * WEEK)) <= tol
+
+
+def _phase_groups(spans):
+    """Spans [(lo, hi)] (oldest first) of weekly drops, grouped by the time of week they fall at (within ALIGN):
+    each group oldest first. A redeemed reset is a group of its own."""
+    groups = []
+    for sp in spans:
+        h = on_the_hour(*sp)
+        for g in groups:
+            if _same_phase(h, on_the_hour(*g[-1])):
+                g.append(sp)
+                break
+        else:
+            groups.append([sp])
+    return groups
 
 
 def after_use(t1, t2, p2, units, threshold):
@@ -129,13 +158,27 @@ def loose_reset(samples, units=None, threshold=None):
              if p2 < p1 - DROP_WEEK and t2 - t1 < WEEK]
     if not spans:
         return None
-    lo, hi = spans[-1]
-    for a, b in spans[:-1]:
-        k = round(((lo - a) + (hi - b)) / 2 / WEEK)
-        lo, hi = max(lo, a + k * WEEK), min(hi, b + k * WEEK)
-        if lo >= hi:
-            return None                          # they don't agree: leave it unknown
-    return lo, hi
+
+    def narrowed(base, others):
+        lo, hi = base
+        for a, b in others:
+            k = round(((lo - a) + (hi - b)) / 2 / WEEK)
+            lo, hi = max(lo, a + k * WEEK), min(hi, b + k * WEEK)
+            if lo >= hi:
+                return None
+        return lo, hi
+    if len(spans) == 1 or narrowed(spans[-1], spans[:-1]):
+        return narrowed(spans[-1], spans[:-1])
+    # (v4.68) they don't all agree: a reset someone redeemed is one drop off the week's time. The time most of the
+    # drops agree on (2+), the drops off it left out; with no such agreement it stays unknown, as before
+    best = None
+    for i, base in enumerate(spans):
+        fit = [sp for j, sp in enumerate(spans) if j != i and narrowed(base, [sp])]
+        if len(fit) + 1 >= 2 and (best is None or len(fit) + 1 > best[0] or (len(fit) + 1 == best[0] and base[1] > best[1][1])):
+            got = narrowed(base, fit)
+            if got:
+                best = (len(fit) + 1, base, got)
+    return best[2] if best and best[0] * 2 > len(spans) - 0 and best[0] >= 2 else None
 
 
 def fits_week(t, lo, hi, slack=timedelta(0)):
@@ -232,7 +275,47 @@ def load(conn, since=None):
     rows = [(r[0], db.parse(r[1]), r[2], r[3], r[4]) for r in
             (conn.execute(q + " WHERE t >= ? ORDER BY t", (db.iso(since),)) if since else conn.execute(q + " ORDER BY t"))]
     bad = foreign(rows)
+    bad |= switched(conn, [r for r in rows if (r[0], r[1], r[2]) not in bad])
     return [r for r in rows if (r[0], r[1], r[2]) not in bad] if bad else rows
+
+
+def switched(conn, rows):
+    """(v4.67, 2026-12-04) Samples a laptop filed under an account it had just LEFT. Alan Ravi Cherie's laptop
+    moved from indigo (98%) to zinc at about 15:00; its 15:22 sample - zinc's 60% - was filed under
+    indigo, and since nobody used indigo after that, no later indigo sample showed it was out of line (`foreign`
+    needs one on both sides): indigo showed a made-up new week at 60% until someone used it again.
+    Only a DROP is taken (the harm: a drop reads as a new week, and with nobody on the account nothing puts it
+    right). A sample is the laptop's other account's when it is more than 2 points below the account's own
+    previous sample, every desktop-app message of that laptop in the MSG_NEAR after it went to one other
+    account (2 or more, the account known for certain; with none after it, the MSG_NEAR before it), and it
+    can't be the start of a new week: FRESH_WEEK % or more, or within 3 points of that other account's own
+    sample (any laptop, within 3 h). The desktop app's samples are of the account it is signed in to, and so
+    are its messages (Alan: last indigo message 14:53, the sample 15:22 at 60%, zinc's messages from 15:25).
+    Checked on 35 days of live samples: only that one is taken; jumps up stay (Hadley's slate really hit
+    100% at 07:38 on 2026-11-17 and then moved to cobalt, at 89%). rows: in time order.
+    -> set of (account_id, t, device_id) to leave out."""
+    import db
+    q = ("SELECT account_id, count(*) FROM usage_events WHERE device_id=? AND ts >= ? AND ts %s ? "
+         "AND entrypoint='claude-desktop' AND acct_src IN ('log', 'session') GROUP BY account_id")
+    by_acct = {}
+    for aid, t, dev, fh, sd in rows:
+        if sd is not None:
+            by_acct.setdefault(aid, []).append((t, sd))
+    out, prev = set(), {}
+    for aid, t, dev, fh, sd in rows:
+        p0 = prev.get(aid)
+        if sd is not None and p0 is not None and sd < p0 - 2 and dev:
+            got = dict(conn.execute(q % "<=", (dev, db.iso(t), db.iso(t + MSG_NEAR))).fetchall()) \
+                or dict(conn.execute(q % "<", (dev, db.iso(t - MSG_NEAR), db.iso(t))).fetchall())
+            if len(got) == 1 and aid not in got and sum(got.values()) >= 2:
+                other = next(iter(got))
+                near = [p for tt, p in by_acct.get(other, []) if abs(tt - t) <= timedelta(hours=3)]
+                if sd >= FRESH_WEEK or any(abs(p - sd) <= 3 for p in near):
+                    out.add((aid, t, dev))
+                    continue
+        if sd is not None:
+            prev[aid] = sd
+    return out
 
 
 def foreign(rows):

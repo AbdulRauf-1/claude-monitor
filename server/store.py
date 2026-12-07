@@ -112,7 +112,7 @@ def load(conn):
                           "FROM limit_snapshots WHERE account_id IS NOT NULL AND kind IN ('weekly','5h')"):
         typed = r["device_id"] == "dashboard-entry"
         readings.append(engine.Reading(r["account_id"], r["kind"], _parse(r["captured_at"]), r["percent_used"],
-                                       _parse(r["resets_at"]), whole=typed))
+                                       _parse(r["resets_at"]), whole=typed, auto=not typed))
         raw_readings.append(dict(r, source="typed" if typed else "terminal"))
     devices = {r["device_id"]: dict(r) for r in conn.execute(
         "SELECT device_id, label, display_name, platform, first_seen, last_seen, account_id, "
@@ -156,7 +156,7 @@ def load(conn):
     thresholds = {aid: 0.005 * 3000.0 * engine.mult("weekly", a.reported_tier or "max20") for aid, a in accounts.items()}
     spans = {}
     for aid, kind, t, pct, resets, approx in planusage.readings(pu, known_w, known_5, ev_times, units, thresholds, spans):
-        readings.append(engine.Reading(aid, kind, t, pct, resets, whole=True, approx=approx))
+        readings.append(engine.Reading(aid, kind, t, pct, resets, whole=True, approx=approx, auto=True))
         raw_readings.append({"id": None, "account_id": aid, "kind": kind, "captured_at": db.iso(t), "percent_used": pct,
                              "resets_at": db.iso(resets), "device_id": "desktop-app", "source": "desktop", "approx": approx})
     for aid, span in spans.items():
@@ -479,7 +479,7 @@ def device_name(d):
 
 def computer(device_id):
     """The computer's own name, from the laptop's id (the agent makes it as
-    <hostname>-<8 hex>): desktop-01testa-c20d5da1 -> DESKTOP-01TESTA."""
+    <hostname>-<8 hex>): desktop-01testa-0d0d0d04 -> DESKTOP-01TESTA."""
     m = re.match(r"^(.+)-[0-9a-f]{8}$", device_id or "")
     return (m.group(1) if m else (device_id or "")).upper()
 
@@ -1021,7 +1021,7 @@ def link_device(conn, token):
 
 _ME_WEEK = ("status", "confidence", "tier", "tier_source", "window_known", "window_start", "resets_at", "reported", "reported_at",
             "reported_source",
-            "account_now_at_least", "over_limit", "limit_hit_at", "early_reset", "near_limit", "budget_own", "range_low")
+            "account_now_at_least", "over_limit", "limit_hit_at", "early_reset", "early_from", "near_limit", "budget_own", "range_low")
 
 
 def me(conn, token):

@@ -251,5 +251,37 @@ class TestHelpers(unittest.TestCase):
         self.assertEqual([r.percent for r in engine._non_decreasing(rs)], [5, 7, 8, 9])
 
 
+
+class TestRedeemedReset(unittest.TestCase):
+    """(v4.68, 2026-12-07) Claude lets a person redeem a weekly reset: the week goes back to 0% and keeps its reset
+    time. cobalt: 97% on Thursday, a reset used, 33% on Sunday - one reading of Claude's own is enough."""
+
+    def rs(self, auto):
+        from datetime import datetime, timezone
+        t0 = datetime(2026, 12, 1, 13, tzinfo=timezone.utc)
+        end = t0 + timedelta(days=7)
+        mk = lambda h, p: engine.Reading("cobalt", "weekly", t0 + timedelta(hours=h), p, end, whole=not auto, auto=auto)
+        return [mk(20, 40.0), mk(60, 62.0), mk(70, 89.0), mk(79, 97.0), mk(136, 33.0)], end
+
+    def test_claudes_own_newest_reading_is_a_reset(self):
+        rs, end = self.rs(auto=True)
+        w = engine.windows(rs)
+        segs = sorted((k[3], v) for k, v in w.items())
+        self.assertEqual(len(segs), 2)
+        self.assertEqual([r.percent for r in segs[-1][1]], [33.0])
+        self.assertTrue(all(k[2] == end for k in w))                  # the week still ends at its usual time
+
+    def test_a_lone_typed_reading_is_not_trusted_alone(self):
+        rs, end = self.rs(auto=False)
+        w = engine.windows(rs)
+        self.assertEqual(len(w), 1)                                    # a typo (33 for 93?) needs a second reading
+        self.assertNotIn(33.0, [r.percent for v in w.values() for r in v])
+
+    def test_a_second_typed_reading_confirms_it(self):
+        rs, end = self.rs(auto=False)
+        rs.append(engine.Reading("cobalt", "weekly", rs[-1].at + timedelta(hours=2), 35.0, end, whole=True))
+        self.assertEqual(len(engine.windows(rs)), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

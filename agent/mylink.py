@@ -31,6 +31,11 @@ LINK = os.path.join(STATE_DIR, "my_link.json")
 NAME = "My Claude usage"
 
 
+def secret():
+    """This laptop's own key (made once, kept in state/device_secret)."""
+    return _secret()
+
+
 def _secret():
     try:
         with open(SECRET, encoding="utf-8") as fh:

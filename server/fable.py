@@ -69,6 +69,9 @@ def _readings(conn, since):
     return out
 
 
+RESET_DROP = 5.0      # a Fable % this far below the week's high so far: a reset was redeemed (v4.68)
+
+
 def _anchors(conn):
     """{account: the newest Fable reset any reading ever gave} - the Fable week
     repeats, so it places the window in weeks without a notice."""
@@ -174,6 +177,20 @@ def _week(use, fams, rd, start, end, known, current, hidden, removed):
         # is never above the account's reading)
         b = used_t if r["percent"] >= 99.5 else 100.0 * used_t / max(r["percent"], 0.5)
         budget = max(budget or 0.0, b)
+    # (v4.68, 2026-12-07) a Fable reset someone redeemed: Claude's Fable % came down within the week (a reading
+    # more than RESET_DROP below the highest before it). The week's figures start again from there - the limit's
+    # size stays what the readings proved, "limit reached" only from readings after it, use from then on
+    rd = sorted(rd, key=lambda r: r["at"])
+    reset_at, reset_from, high = None, None, None
+    for r in rd:
+        if high is not None and r["percent"] < high - RESET_DROP:
+            reset_at, reset_from = r["at"], high
+            high = r["percent"]
+        else:
+            high = r["percent"] if high is None else max(high, r["percent"])
+    if reset_at is not None:
+        rd = [r for r in rd if r["at"] >= reset_at]
+        use = [(ts, u, d) for ts, u, d in use if ts > reset_at]
     last = max(rd, key=lambda r: r["at"]) if rd else None
     limit = any(r["percent"] >= 99.5 for r in rd)
     acct = exact = None
@@ -213,4 +230,5 @@ def _week(use, fams, rd, start, end, known, current, hidden, removed):
             "hit_by": sorted({(removed if r["device"] in hidden else r["device"])
                               for r in rd if r["device"] and r["percent"] >= 99.5}),
             "limit_at": db.iso(min(r["at"] for r in rd if r["percent"] >= 99.5)) if limit else None,
-            "not_tracked": round(max(acct - tracked, 0.0), 3) if acct is not None and tracked is not None else None}
+            "not_tracked": round(max(acct - tracked, 0.0), 3) if acct is not None and tracked is not None else None,
+            "reset_at": db.iso(reset_at) if reset_at else None, "reset_from": reset_from}

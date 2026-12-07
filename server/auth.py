@@ -38,7 +38,8 @@ IDLE = timedelta(hours=12)
 REMEMBER = timedelta(days=30)
 WINDOW = 15 * 60
 MAX_PER_IP = 5
-MAX_PER_USER = 10
+MAX_PER_USER = 10           # per person from one address
+MAX_PER_USER_ALL = 100      # per person from every address together (v4.67)
 MIN_PASSWORD = 12
 
 _fails = {}            # key -> [failure times]
@@ -112,7 +113,8 @@ def locked_for(ip, username):
     now = time.time()
     with _lock:
         waits = []
-        for key, limit in (("ip:" + ip, MAX_PER_IP), ("user:" + username.lower(), MAX_PER_USER)):
+        u = username.lower()
+        for key, limit in (("ip:" + ip, MAX_PER_IP), ("user:" + u + "|" + ip, MAX_PER_USER), ("user:" + u, MAX_PER_USER_ALL)):
             ts = _recent(key, now)
             _fails[key] = ts
             if len(ts) >= limit:
@@ -123,14 +125,15 @@ def locked_for(ip, username):
 def _note_failure(ip, username):
     now = time.time()
     with _lock:
-        for key in ("ip:" + ip, "user:" + username.lower()):
+        u = username.lower()
+        for key in ("ip:" + ip, "user:" + u + "|" + ip, "user:" + u):
             _fails[key] = _recent(key, now) + [now]
 
 
 def _clear_failures(ip, username):
     with _lock:
         _fails.pop("ip:" + ip, None)
-        _fails.pop("user:" + username.lower(), None)
+        _fails.pop("user:" + username.lower() + "|" + ip, None)
 
 
 def reset_lockouts():

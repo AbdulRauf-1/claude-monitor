@@ -80,6 +80,7 @@ class Reading:
     resets_at: object     # identifies the window instance
     whole: bool = True    # typed readings are whole numbers (rounded)
     approx: bool = False  # window worked out from samples, its start only estimated
+    auto: bool = False    # Claude's own number (desktop app, Claude Code) - never typed by a person
 
 
 @dataclass
@@ -301,6 +302,12 @@ def _segments(rs):
     reading backs up (comes within RESET_DROP of it), so one mistyped high
     value (95 for 9.5) can't make normal readings after it look like a reset;
     _non_decreasing then drops the typo.
+
+    (v4.68, 2026-12-07) The newest reading alone is enough when it is Claude's own number (`auto`: the desktop app,
+    Claude Code - never a typo): Claude now lets a person redeem a weekly reset (a full one, or a Fable one that gives
+    back the week's Fable use) at any time, and the week keeps its usual reset day. cobalt: 97% on Thursday, a reset
+    used, 33% on Sunday - waiting for a second reading left the card at "≈ 99%" with nobody to correct it. A reading
+    filed under an account a laptop just left is taken out before this (planusage.switched / foreign).
     """
     rs = sorted(rs, key=lambda r: r.at)
     segs = [[None, []]]
@@ -319,6 +326,15 @@ def _segments(rs):
         if seg and i + 1 < len(rs):
             top = supported_top(seg)
             if r.percent < top - RESET_DROP and rs[i + 1].percent < top - RESET_DROP:
+                prev = seg[-1].at
+                segs.append([prev + (r.at - prev) / 2, []])
+        elif seg and i + 1 == len(rs) and r.auto:
+            # the newest reading, Claude's own: a drop below the backed-up high point (or, with nothing backed up
+            # yet, below the reading before it) is a reset someone redeemed
+            top = supported_top(seg)
+            if top < 0:
+                top = seg[-1].percent
+            if r.percent < top - RESET_DROP:
                 prev = seg[-1].at
                 segs.append([prev + (r.at - prev) / 2, []])
         segs[-1][1].append(r)
@@ -975,6 +991,7 @@ def own_floor(all_gaps, aid, kind, start):
 def _account_window(now, aid, kind, win, usage, fit, tier, all_gaps=None, measured=None, floor_usage=None):
     span = WINDOW[kind]
     cur = _current_window(now, aid, kind, win)
+    early_after = None
     out = {"kind": kind, "tier": tier.tier, "tier_source": tier.source,
            "tier_confidence": tier.confidence, "tier_at_least": getattr(tier, "at_least", None),
            "devices": []}
@@ -984,6 +1001,11 @@ def _account_window(now, aid, kind, win, usage, fit, tier, all_gaps=None, measur
         out.update(window_known=True, window_start=start, resets_at=resets_at,
                    early_reset=not exact, reported=last.percent, reported_at=last.at,
                    readings=[(r.at, r.percent) for r in rs])
+        # (v4.68) a reset redeemed this window: where it came down from (the highest % before it, same window)
+        before = [r for (a, k, ra, s, _e), rs2 in win.items()
+                  if a == aid and k == kind and ra == resets_at and s < start for r in rs2]
+        out["early_from"] = max(r.percent for r in before) if (not exact and before) else None
+        early_after = max(r.at for r in before) if (not exact and before) else None
     elif cur and kind == "weekly" and now - cur[0] < ROLL_WEEKS * span:
         # the week with readings has ended and the new one has none yet: weekly
         # limits reset on the same day and hour every week, so the new week
@@ -993,15 +1015,26 @@ def _account_window(now, aid, kind, win, usage, fit, tier, all_gaps=None, measur
         n = int((now - cur[0]) / span)
         start = cur[0] + n * span
         out.update(window_known=True, window_start=start, resets_at=start + span, early_reset=False,
-                   reported=None, reported_at=None, expired=False, rolled=True, readings=[])
+                   reported=None, reported_at=None, expired=False, rolled=True, readings=[], early_from=None)
     else:
         # no reading for the current window: fall back to a rolling window so
         # laptops still get a number; the account's own % is unknown
         start = now - span
         out.update(window_known=False, window_start=start, resets_at=None, early_reset=False,
-                   reported=None, reported_at=None, expired=bool(cur), readings=[])
+                   reported=None, reported_at=None, expired=bool(cur), readings=[], early_from=None)
     budget = fit.budget * mult(kind, tier.tier) if (fit.budget and tier.tier) else None
-    # the pooled budget is a lower limit; this account's own readings this
+    # (v4.68) a redeemed reset puts the week back to 0% and keeps its reset time (the admin, 2026-12-07): it came
+    # after the reading before the drop, and no earlier than where the account's monitored use up to the first
+    # reading after it adds up to that reading (use outside the monitor only adds) - so its laptops count from
+    # there and never above the account. cobalt: 97% on Thursday 20:40, 33% on Sunday 05:03 - the halfway point
+    # (Saturday) counted 1.7% of laptop use since the reset and called the rest "not tracked"
+    if (budget and cur and cur[0] > now and not cur[2] and out.get("reported") is not None
+            and out["reported"] < CAPPED and early_after is not None):
+        first = cur[3][0]
+        need = budget * first.percent / 100.0
+        back = usage.account(aid, early_after, first.at)
+        start = early_after if back <= need else (usage.when_account_reaches(aid, early_after, back - need) or early_after)
+        out["window_start"] = start
     # window may prove it larger (then its laptops and its estimate aren't
     # overstated)
     own = own_floor(all_gaps, aid, kind, start) if (budget and out["window_known"]) else None
