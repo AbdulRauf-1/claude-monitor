@@ -563,6 +563,16 @@ ok(!(html['Overview'] || '').includes('class="card health') && (!state.health ||
     ok(!ecard.includes('–12%') && !ecard.includes('class="rng"'), 'With a reading from Claude: one figure again, no range')
   }
 }
+// 2026-12-07 (v4.70, the admin: "it should be a modern model box ... too unprofessional"): every edit uses the app's own
+// dialog and toasts - never the browser's prompt / confirm / alert boxes
+{
+  const src = fs.readFileSync(path.join(__dirname, '..', 'server', 'app', 'app.js'), 'utf8');
+  const code = src.replace(/\/\/[^\n]*/g, '');
+  ok(!/\b(window\.)?(prompt|confirm|alert)\s*\(/.test(code), 'Edits: no browser prompt / confirm / alert box anywhere in the app');
+  ok(/function askDialog\(/.test(src) && /function toast\(/.test(src), 'Edits: the app has its own dialog and toast');
+  ok(/data-rename-account/.test(src) && /askDialog\(\{ title: 'Rename account'/.test(src), 'Edits: renaming an account opens the dialog');
+  ok(/askDialog\(\{ title: 'Rename laptop'/.test(src) && /askDialog\(\{ title: 'Delete this reading\?'/.test(src), 'Edits: renaming a laptop and deleting a reading open the dialog');
+}
 // 2026-12-07: a weekly reset someone redeemed (Claude's reset option) shows on the card and the account page
 {
   vm.runInContext('S.data = JSON.parse(JSON.stringify(__state)); S.pages = {}; S.open = new Set()', Object.assign(ctx, { __state: state }));

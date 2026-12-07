@@ -169,12 +169,12 @@ function card(a) {
   const lines = [];
   if (w.reported !== null && w.reported !== undefined) {
     if (w.over_limit) lines.push(`The account reached its weekly limit${w.limit_hit_at ? ` <span${tip(w.limit_hit_at)}>${esc(ago(w.limit_hit_at))}</span>` : ''}. /usage shows 100%.`);
-    else if (acctNow - w.reported >= 0.5) lines.push(`The whole account was at <b>${pct(w.reported)}</b> ${w.reported_source === 'desktop' ? 'in the desktop app' : 'on /usage'} ${esc(ago(w.reported_at))} and is at least <b>${pct(acctNow)}</b> now. Left: at most <b>${pct(Math.max(100 - acctNow, 0))}</b>.`);
-    else lines.push(`The whole account is at <b>${pct(w.reported)}</b> (${w.reported_source === 'desktop' ? 'read automatically from the desktop app' : 'from /usage'} ${esc(ago(w.reported_at))}). Left: <b>${pct(Math.max(100 - w.reported, 0))}</b>.`);
+    else if (acctNow - w.reported >= 0.5) lines.push(`The whole account was at <b>${pct(w.reported)}</b> ${w.reported_source === 'desktop' ? 'in the desktop app' : 'when Claude read it'} ${esc(ago(w.reported_at))} and is at least <b>${pct(acctNow)}</b> now. Left: at most <b>${pct(Math.max(100 - acctNow, 0))}</b>.`);
+    else lines.push(`The whole account is at <b>${pct(w.reported)}</b> (${w.reported_source === 'desktop' ? 'read automatically from the desktop app' : "Claude's reading"} ${esc(ago(w.reported_at))}). Left: <b>${pct(Math.max(100 - w.reported, 0))}</b>.`);
     const h = (Date.now() - new Date(w.reported_at)) / 3600e3;
     if (!w.over_limit && ((h > 3 && acctNow - w.reported >= 0.5) || h > 12))
-      lines.push(`<span class="stale-line">That % from /usage is ${h < 48 ? r0(h) + ' hours' : r0(h / 24) + ' days'} old - others on this account may have used more since. Type what /usage shows now, below.</span>`);
-  } else lines.push('No % from /usage for this account this week yet. Add it below.');
+      lines.push(`<span class="stale-line">Claude's reading is ${h < 48 ? r0(h) + ' hours' : r0(h / 24) + ' days'} old - others on this account may have used more since; the figure above counts their monitored use on top.</span>`);
+  } else lines.push('No reading from Claude for this account this week yet: the Claude desktop app on a laptop signed in to it reads it by itself.');
   if (w.window_known) lines.push(`<span${tip(w.resets_at)}>Week resets in ${esc(until(w.resets_at))}.</span>`);
   const lead = mine === null ? `This laptop's share can't be worked out yet: the account's plan isn't known.`
     : `This laptop used ${low ? 'at most ' : ''}<b>${pct(mine)}</b> of this week's limit.`;

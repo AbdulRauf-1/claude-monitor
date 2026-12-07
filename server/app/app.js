@@ -175,7 +175,7 @@ function acctFigure(w) {
   if (w.near_limit) return { text: '≈ 99%', note: 'near the limit, estimated from every message · ' + src, value: 99 };
   if (g !== null) return { text: '≈ ' + pct(g), note: 'estimated from every message · ' + src, value: g };
   if (w.reported !== null && w.reported !== undefined) return { text: pct(w.reported), exact: true,
-    note: (w.reported_source === 'desktop' ? 'exact, desktop app ' : 'exact, from /usage ') + ago(w.reported_at), value: w.reported };
+    note: (w.reported_source === 'desktop' ? 'exact, desktop app ' : 'exact, Claude\'s reading ') + ago(w.reported_at), value: w.reported };
   if (hasRange(w) && w.tracked_percent > 0)
     return { text: pctRange(w.range_low, w.tracked_percent), range: true, note: 'estimated from the monitored laptops: Claude hasn\'t read this account since its week reset, and its limit can be up to 25% bigger than its plan\'s average; use outside the monitor (Claude chat, laptops without it) comes on top', value: w.tracked_percent };
   if (w.tracked_percent !== null && w.tracked_percent !== undefined && w.tracked_percent > 0)
@@ -270,7 +270,7 @@ function confidence(w) {
 function confidenceWhy(w, a) {
   if (!w || w.status === 'not_measured') {
     if (!a.tier) return 'This account\'s plan isn\'t known yet, so its budget can\'t be worked out. Set the plan below (once), or use Claude Code in a terminal on it.';
-    return 'There isn\'t a usable measurement of the plan budget yet. Each % you add from /usage helps.';
+    return 'There isn\'t a usable measurement of the plan budget yet: it comes from Claude\'s own readings as they arrive.';
   }
   if (w.confidence === 'low') return 'Measured only from typed readings on shared accounts, so this laptop\'s figure is an upper limit - it may be lower, never higher. Terminal Claude Code anywhere, or the monitor on every laptop using this account, makes it exact.';
   return '';
@@ -386,7 +386,7 @@ function weekChart(a, opts = {}) {
       stroke="${colorOf(id)}" stroke-width="${hi ? 3 : 1.8}" stroke-opacity="${hi ? 1 : .55}" stroke-linejoin="round"><title>${esc(devName(id))}</title></polyline>`;
   }
   const legend = [...ids.map(id => `<span><i class="sw" style="background:${colorOf(id)}"></i>${esc(devName(id))}</span>`),
-    reads.length ? `<span><i class="sw" style="background:${cssv('--other')}"></i>Whole account (from /usage; dashed = at least, since the last reading)</span>` : ''].join('');
+    reads.length ? `<span><i class="sw" style="background:${cssv('--other')}"></i>Whole account (Claude\'s readings; dashed = at least, since the last reading)</span>` : ''].join('');
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="This week's use of the weekly limit, by laptop">${g}</svg>
     <div class="legend">${legend}</div>`;
 }
@@ -457,7 +457,7 @@ function readingForm(a, kind = 'weekly', compact = false) {
     <label>${kind === 'weekly' ? 'Weekly' : kind === 'fable' ? 'Weekly · Fable' : '5-hour'} % in <code>${kind === 'fable' ? 'Settings → Usage' : '/usage'}</code>
       <input name="percent" type="number" min="0" max="100" step="1" required placeholder="${w && w.reported !== null && w.reported !== undefined ? r0(w.reported) : '0'}"></label>
     ${known ? `<input type="hidden" name="resets_at" value="${esc(known)}">`
-            : `<label>Resets at <input name="resets_local" type="datetime-local" required min="${localInput(new Date())}" max="${localInput(new Date(Date.now() + (kind === '5h' ? 5 * 36e5 : 7 * 864e5)))}"${guess ? ` value="${localInput(guess)}" title="Estimated from the first message of this 5-hour window - correct it if /usage shows another time"` : ''}></label>`}
+            : `<label>Resets at <input name="resets_local" type="datetime-local" required min="${localInput(new Date())}" max="${localInput(new Date(Date.now() + (kind === '5h' ? 5 * 36e5 : 7 * 864e5)))}"${guess ? ` value="${localInput(guess)}" title="Estimated from the first message of this 5-hour window - correct it if Claude\'s Settings, Usage shows another time"` : ''}></label>`}
     <button class="btn primary" type="submit">Update</button>
     <span class="err" data-err></span>
   </form>`;
@@ -504,7 +504,7 @@ function fiveAcct(w) {
 function fiveSrc(w) {
   const rep = w.account_reported !== undefined ? w.account_reported : w.reported;
   if (rep === null || rep === undefined) return 'monitored laptops only';
-  return w.account_exact ? 'from /usage' : '/usage + use since';
+  return w.account_exact ? 'Claude\'s reading' : 'Claude\'s reading + use since';
 }
 const fiveSpan = w => ` title="${esc(when(w.start))} – ${esc(hm(w.end))}${w.exact ? '' : ' (about)'}"`;
 function fiveCell(d) {
@@ -527,8 +527,8 @@ function fiveCard(d, opts = {}) {
   const est = ws.some(w => w.estimate);
   return `<div class="card"><h2>5-hour limit</h2>${nowHtml}
     ${rows ? `<h3>Earlier windows (last 7 days)</h3><div class="tablewrap"><table><thead><tr><th>Ended</th><th>Account</th><th class="r">This laptop</th><th class="r">Whole account</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
-    ${est ? '<p class="small"><b>~ = estimate:</b> no 5-hour % from /usage has been typed yet, so the 5-hour limit is estimated from the weekly one. Type a 5-hour % once on the account page to make it exact.</p>' : ''}
-    <p class="small">A 5-hour window opens with the first message on the account (from anyone) and resets 5 hours later. When /usage gives the reset time, that one is used; otherwise it starts at the first message the monitor saw (about).</p></div>`;
+    ${est ? '<p class="small"><b>~ = estimate:</b> no 5-hour % from Claude yet, so the 5-hour limit is estimated from the weekly one. Type a 5-hour % once on the account page to make it exact.</p>' : ''}
+    <p class="small">A 5-hour window opens with the first message on the account (from anyone) and resets 5 hours later. When Claude gives the reset time, that one is used; otherwise it starts at the first message the monitor saw (about).</p></div>`;
 }
 // the account's own 5-hour window now (Overview, account page)
 function fiveAcctCell(a) {
@@ -871,10 +871,10 @@ function usageCard(a, me) {
     lines.push((w.over_limit
       ? `The whole account is at <b>100%</b>: the weekly limit is reached (everyone)`
       : grown(w) !== null
-        ? `The whole account was at <b>${pct(w.reported)}</b> on /usage ${ago(w.reported_at)} and is at least <b>${pct(grown(w))}</b> now (everyone)`
-        : `The whole account is at <b>${pct(w.reported)}</b> (everyone, from /usage ${ago(w.reported_at)})`) +
+        ? `The whole account was at <b>${pct(w.reported)}</b> when Claude read it ${ago(w.reported_at)} and is at least <b>${pct(grown(w))}</b> now (everyone)`
+        : `The whole account is at <b>${pct(w.reported)}</b> (everyone, Claude's reading ${ago(w.reported_at)})`) +
       (mine && mine.share_of_account !== null && mine.share_of_account !== undefined ? ` - this laptop is <b>${r0(mine.share_of_account * 100)}%</b> of what it used.` : '.'));
-  } else lines.push(`No % from /usage for this account this week yet.` +
+  } else lines.push(`No reading from Claude for this account this week yet.` +
       (w.tracked_percent > 0 ? (hasRange(w) ? ` From the monitored laptops alone it is <b>${pctRange(w.range_low, w.tracked_percent)}</b>: its limit can be up to 25% bigger than its plan's average until Claude reads it, and use outside the monitor comes on top.`
         : ` From the monitored laptops alone it is at least <b>${pct(w.tracked_percent)}</b>.`) : ''));
   if (w.not_tracked_percent >= 0.5) lines.push(`${pct(w.not_tracked_percent)} wasn't Claude Code on a monitored laptop: Claude chat (in the desktop app, claude.ai or a phone) or laptops without the monitor. Chat isn't logged on any laptop, so it can't be split per person.`);
@@ -1066,7 +1066,9 @@ function pageAccount(id) {
     `<div class="card"><div class="split"><div>${ring(ringParts, 100, center, w.over_limit ? 'limit reached' : 'whole account')}</div><div>
       <div class="legend" style="margin-top:0">${parts.map(p => `<span><i class="sw" style="background:${p.color}"></i>${esc(p.label)} <b>${pct(p.value)}</b></span>`).join('')}</div>
       <div class="stats">${stats.map(s => `<div class="stat"><div class="k">${s[0]}</div><div class="v num">${s[1]}</div></div>`).join('')}</div>
-      ${w.window_known ? `<p class="small">${resetSpan(w, false, 'Week resets in')}.${w.resets_range ? ` <span class="muted" title="${esc(weekReset(w).title)}">Claude hasn't been seen resetting this account's week to the hour yet, so it is a range (exact times on hover); the next reading after the reset shows it.</span>` : ''} ${w.reported !== null && w.reported !== undefined ? `Last exact reading: ${pct(w.reported)}, ${ago(w.reported_at)}${grown(w) !== null ? ' (since then estimated from every message)' : ''}.` : 'No exact reading since the week reset yet: until one comes, it is estimated from every message.'}${w.early_reset ? ' ' + esc(`This week's limit was reset early${w.early_from !== null && w.early_from !== undefined ? ` (Claude's reading came down from ${pct(w.early_from)} to ${pct(w.reported)})` : ''}: a weekly reset was redeemed (it puts the week back to 0%), or Claude reset it. The week still ends at its usual time, and its laptops count from the reset.`) : ''}</p>` : `<p class="small">No % from /usage this week - add one below.</p>`}
+      ${w.window_known ? `<p class="small">${resetSpan(w, false, 'Week resets in')}.${w.resets_range ? ` <span class="muted" title="${esc(weekReset(w).title)}">Claude hasn't been seen resetting this account's week to the hour yet, so it is a range (exact times on hover); the next reading after the reset shows it.</span>` : ''} ${w.reported !== null && w.reported !== undefined ? `Last exact reading: ${pct(w.reported)}, ${ago(w.reported_at)}${grown(w) !== null ? ' (since then estimated from every message)' : ''}.` : 'No exact reading since the week reset yet: until one comes, it is estimated from every message.'}${w.early_reset ? ' ' + esc(`This week's limit was reset early${w.early_from !== null && w.early_from !== undefined ? ` (Claude's reading came down from ${pct(w.early_from)} to ${pct(w.reported)})` : ''}: a weekly reset was redeemed (it puts the week back to 0%), or Claude reset it. The week still ends at its usual time, and its laptops count from the reset.`) : ''}</p>` : `<p class="small">${esc(hasRange(w)
+        ? "No reading from Claude yet, so the week's figure is a range: the monitored laptops' use against this plan's limit, which can be up to 25% bigger than its average. It becomes one exact figure as soon as Claude reads this account - the Claude desktop app on a laptop signed in to it does that by itself (open the Claude icon next to the clock to have it check now)."
+        : "No reading from Claude yet: its % comes from the Claude desktop app on a laptop signed in to it (open the Claude icon next to the clock to have it check now).")}</p>`}
       ${newWeek(w) ? `<div class="note info"><b>New week</b>: it reset <span${resetTip(newWeek(w))}>${esc(resetAgo(newWeek(w)))}</span>${lastWeekText(newWeek(w)) ? ' - ' + esc(lastWeekText(newWeek(w))) : ''}. ${w.tracked_units > 0 ? 'Since then it is counted from every message.' : 'No laptop with the monitor has used it since.'}${w.reported === null || w.reported === undefined ? " Claude hasn't sent a reading of the new week yet." : ''} Earlier weeks are on <a href="/history" data-link>History</a>.</div>` : ''}
       ${silentHint(a, S.data.devices || [], devs.some(d => d.percent > 0))}
       ${resetForm(a)}
@@ -1084,7 +1086,7 @@ function pageAccount(id) {
     <div class="card"><div class="title-row"><h2>By model</h2>${modelBar(a.models)}</div>
       ${modelChart(a)}${modelTable(a.models)}</div>
     <div class="card"><h2>Laptops on this account</h2>${devs.length ? `<div class="tablewrap"><table class="stack"><thead><tr><th>Laptop</th><th class="r">Week</th><th class="r">5-hour</th><th class="r">Share</th><th class="r">Beyond limit</th><th class="r">API-equiv. ($)</th><th>Status</th></tr></thead><tbody>${lapRows}</tbody></table></div>` : '<p class="small">No laptop with the monitor used this account this week.</p>'}</div>
-    <div class="card"><h2>% from /usage</h2>
+    <div class="card"><h2>Add a reading from Claude (optional)</h2>
       <p class="small" style="margin:0 0 4px">Readings this week. Delete one that was typed wrong.</p>
       ${readingForm(a, 'weekly')}${readingForm(a, '5h')}
       ${reads ? `<div class="tablewrap" style="margin-top:12px"><table><thead><tr><th>When</th><th>Limit</th><th class="r">%</th><th>Source</th><th></th></tr></thead><tbody>${reads}</tbody></table></div>` : '<p class="small">None yet.</p>'}
@@ -1210,7 +1212,7 @@ function pageLaptop(id) {
       <td class="r">${w.beyond_percent ? pct(w.beyond_percent, true) : '—'}</td><td class="r">${usd(w.units)}</td></tr>`;
   }).join('');
   const capture = { captured: 'Limits are read automatically (terminal Claude Code).', no_limits: 'Claude Code runs here but sends no plan limits (not Pro/Max?).',
-                    not_captured: 'Limits aren\'t read automatically here (desktop app only) - add the % from /usage on the account page.' }[d.limit_capture];
+                    not_captured: 'Claude\'s % isn\'t read here: it comes from the Claude desktop app on a laptop signed in to the account.' }[d.limit_capture];
   return `<div class="crumb"><a href="/laptops" data-link>Laptops</a> ›</div>` +
     head(d.label, `<span class="row" style="gap:6px"><span class="dot ${st[0]}"></span>${esc(st[1])} · ${esc(ago(d.last_seen))}</span>${rename}`) +
     `<div class="card"><h2>This week</h2>${rows ? `<div class="tablewrap"><table><thead><tr><th>Account</th><th class="r">Week</th><th class="r">5-hour</th><th class="r">Share of account</th><th class="r">Beyond limit</th><th class="r">API-equiv. ($)</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="small">No usage this week.</p>'}</div>` +
@@ -1238,7 +1240,7 @@ function pageLaptop(id) {
 function linkCard(d) {
   const url = d.link ? location.origin + '/me/' + d.link.token : '';
   return `<div class="card"><h2>Private link</h2>
-    <p class="small">For the person who uses this laptop. The link shows only this laptop's numbers - no other laptop or person - and lets them add the % from /usage for the accounts this laptop uses. No password is needed. With agent 3.1 or newer the laptop gets it by itself, as a <b>My Claude usage</b> shortcut; otherwise send it to them.</p>
+    <p class="small">For the person who uses this laptop. The link shows only this laptop's numbers - no other laptop or person - and lets them add Claude\'s % for the accounts this laptop uses. No password is needed. With agent 3.1 or newer the laptop gets it by itself, as a <b>My Claude usage</b> shortcut; otherwise send it to them.</p>
     ${d.link_off ? '<div class="note warn">Turned off: this laptop gets no link (and its shortcut is removed) until you create one.</div>' : ''}
     ${d.link ? `<div class="linkbox"><code id="linkText">${esc(url)}</code><button class="btn" type="button" data-act="copy-link">Copy</button></div>
       <p class="small">Created ${esc(ago(d.link.created_at))} · ${d.link.last_used ? 'last opened ' + esc(ago(d.link.last_used)) : 'not opened yet'}</p>
@@ -1520,6 +1522,77 @@ async function loadSessions() {
   } catch (e) { box.innerHTML = `<p class="small">Couldn't load the list (${esc(e.message)}).</p>`; }
 }
 
+// ------------------------------------------------------------------ dialogs and toasts (v4.70)
+// The admin's pick (design A, 2026-12-07): a centered dialog for every edit - the browser's own prompt / confirm /
+// alert boxes looked unprofessional. askDialog resolves with the text typed (input) or true (a yes / no), or null when
+// cancelled (Cancel, Esc, a click outside). Keyboard: Enter saves, Esc cancels, Tab stays inside.
+function askDialog(o) {
+  const opt = Object.assign({ title: '', sub: '', label: '', value: '', hint: '', ok: 'Save', danger: false, input: true, max: 120,
+    empty: 'Type a name first.' }, o || {});
+  return new Promise(resolve => {
+    const before = document.activeElement;
+    const back = document.createElement('div');
+    back.className = 'dlg-back';
+    back.innerHTML = `<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-title"${opt.sub ? ' aria-describedby="dlg-sub"' : ''}>
+      <h2 id="dlg-title">${esc(opt.title)}</h2>${opt.sub ? `<p class="dlg-sub" id="dlg-sub">${esc(opt.sub)}</p>` : ''}
+      ${opt.input ? `<label class="dlg-field"><span>${esc(opt.label)}</span><input type="text" maxlength="${+opt.max || 120}" autocomplete="off" spellcheck="false"></label>` : ''}
+      ${opt.hint ? `<p class="dlg-hint">${esc(opt.hint)}</p>` : ''}<p class="dlg-err" role="alert"></p>
+      <div class="dlg-row"><button type="button" class="btn" data-dlg="cancel">Cancel</button>
+        <button type="button" class="btn ${opt.danger ? 'danger-fill' : 'primary'}" data-dlg="ok">${esc(opt.ok)}</button></div></div>`;
+    document.body.appendChild(back);
+    const box = back.querySelector('.dlg'), inp = back.querySelector('input'), err = back.querySelector('.dlg-err');
+    if (inp) inp.value = opt.value || '';
+    const close = v => {
+      document.removeEventListener('keydown', onKey, true);
+      back.remove();
+      if (before && before.focus && document.contains(before)) before.focus();
+      resolve(v);
+    };
+    const submit = () => {
+      if (!inp) return close(true);
+      const v = inp.value.trim();
+      if (!v) { err.textContent = opt.empty; inp.focus(); return; }
+      close(v);
+    };
+    const onKey = e => {
+      if (e.key === 'Escape') { e.preventDefault(); close(null); }
+      else if (e.key === 'Enter' && !(e.target && e.target.dataset && e.target.dataset.dlg === 'cancel')) { e.preventDefault(); submit(); }
+      else if (e.key === 'Tab') {
+        const f = [...box.querySelectorAll('input, button')];
+        const i = f.indexOf(document.activeElement);
+        if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
+        else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    back.addEventListener('click', e => {
+      e.stopPropagation();
+      if (e.target === back) return close(null);
+      const b = e.target.closest('[data-dlg]');
+      if (b) b.dataset.dlg === 'ok' ? submit() : close(null);
+    });
+    if (inp) inp.addEventListener('input', () => { err.textContent = ''; });
+    (inp || box.querySelector('[data-dlg="ok"]')).focus();
+    if (inp) inp.select();
+  });
+}
+// A short note at the bottom of the screen (saved, recalculating, couldn't ...) - instead of toast()
+function toast(msg, kind) {
+  let t = document.getElementById('toast', 'bad');
+  if (!t) {
+    t = document.createElement('div');
+    t.id = 'toast';
+    t.setAttribute('role', 'status');
+    t.setAttribute('aria-live', 'polite');
+    document.body.appendChild(t);
+  }
+  t.className = 'toast' + (kind ? ' ' + kind : '');
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(S.toastTimer);
+  if (kind !== 'busy') S.toastTimer = setTimeout(() => { t.hidden = true; }, kind === 'bad' ? 7000 : 3500);
+}
+
 // ------------------------------------------------------------------ the bell (2026-11-15)
 // Health's notes as notifications, on every page: each can be opened, marked
 // read or hidden - your own marks, kept on the server. A hidden note shows
@@ -1575,7 +1648,7 @@ async function bellMark(action, keys) {
   S.data.notices = marks;                // shown at once; saved on the server for next time
   render();
   try { await post('/api/v3/notices', { action, keys }); }
-  catch (ex) { alert("Couldn't save: " + ex.message); load(true); }
+  catch (ex) { toast("Couldn't save: " + ex.message, 'bad'); load(true); }
 }
 document.addEventListener('click', e => {
   const t = e.target;
@@ -2291,7 +2364,7 @@ function fableLapCell(d) {
     `<span class="sub">${esc(fMsgs(month))} in 5 weeks</span>`;
 }
 async function setFablePref(hide) {
-  try { await post('/api/v3/admin/prefs', { hide_fable: hide }); await load(true); } catch (e) { alert(e.message); }
+  try { await post('/api/v3/admin/prefs', { hide_fable: hide }); await load(true); } catch (e) { toast(e.message, 'bad'); }
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-fable-pref]');
@@ -2346,7 +2419,13 @@ function go(href) {
 }
 
 async function load(force) {
-  if (S.busy) return;
+  // (v4.70) a reload asked for after a save while another one is still on its way runs right after it - it used to be
+  // dropped, so a renamed account or a picked plan showed only after a page refresh (or 3-5 more clicks)
+  if (S.busy) {
+    if (!force) return;
+    S.again = true;
+    return new Promise(res => (S.waiters = S.waiters || []).push(res));
+  }
   const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest('form');
   if (typing && S.data && !force) return;             // never wipe what someone is typing
   S.busy = true;
@@ -2372,6 +2451,12 @@ async function load(force) {
   S.busy = false;
   render();
   if (location.search === '?qa=fit' && !S.qaFit) { S.qaFit = true; qaFit(); }
+  if (S.again) {
+    S.again = false;
+    const waiting = S.waiters || [];
+    S.waiters = [];
+    load(true).then(() => waiting.forEach(f => f()));
+  }
 }
 
 // QA (tests/qa_live.py, on a copy of the data): /?qa=fit draws every page at
@@ -2459,39 +2544,57 @@ document.addEventListener('click', async e => {
   }
   const plan = e.target.closest('[data-plan]');
   if (plan) {
-    try { await post('/api/v3/accounts/update', { account_id: plan.dataset.account, tier_override: plan.dataset.plan || null }); await load(true); }
-    catch (ex) { alert("Couldn't set the plan: " + ex.message); }
+    // (v4.70) the button is lit at once; the numbers follow when the server has recalculated them (about 20 s on
+    // the live data) - it took 3-5 clicks before because the reload after a save could be dropped
+    if (S.planSaving) return;
+    const a = acct(plan.dataset.account), v = plan.dataset.plan || null;
+    if (a && a.tier_override === v) return;
+    if (a) { a.tier_override = v; if (v && a.tier_source !== 'reported') { a.tier = v; a.tier_source = 'override'; } render(); }
+    S.planSaving = true;
+    toast('Plan saved - recalculating the numbers (about 20 seconds)…', 'busy');
+    try {
+      await post('/api/v3/accounts/update', { account_id: plan.dataset.account, tier_override: v });
+      await load(true);
+      toast('Numbers updated for the new plan', 'good');
+    } catch (ex) { toast("Couldn't set the plan: " + ex.message, 'bad'); load(true); }
+    finally { S.planSaving = false; }
     return;
   }
   const del = e.target.closest('[data-delete-reading]');
   if (del) {
-    if (!confirm('Delete this reading? The numbers are recalculated without it.')) return;
+    if (!(await askDialog({ title: 'Delete this reading?', sub: 'The numbers are recalculated without it.', input: false, ok: 'Delete', danger: true }))) return;
     try { await post('/api/v3/readings/delete', { id: +del.dataset.deleteReading }); await load(true); }
-    catch (ex) { alert("Couldn't delete: " + ex.message); }
+    catch (ex) { toast("Couldn't delete: " + ex.message, 'bad'); }
     return;
   }
   const rc = e.target.closest('[data-reset-clear]');
   if (rc) {
     try { await post('/api/v3/accounts/update', { account_id: rc.dataset.resetClear, weekly_reset: null }); await load(true); }
-    catch (ex) { alert("Couldn't clear it: " + ex.message); }
+    catch (ex) { toast("Couldn't clear it: " + ex.message, 'bad'); }
     return;
   }
   const ra = e.target.closest('[data-rename-account]');
   if (ra) {
     const a = acct(ra.dataset.renameAccount);
-    const name = prompt('Name for this account (for example its email):', a.named ? a.name : '');
-    if (!name || !name.trim()) return;
-    try { await post('/api/v3/accounts/update', { account_id: a.account_id, name: name.trim() }); await load(true); }
-    catch (ex) { alert("Couldn't rename: " + ex.message); }
+    const name = await askDialog({ title: 'Rename account', sub: 'Shown on every page instead of its id', label: 'Name or email',
+      value: a.named ? a.name : '', hint: "Tip: use the account's email so people recognise it" });
+    if (!name) return;
+    const old = [a.name, a.named];
+    a.name = name; a.named = true; render();
+    try { await post('/api/v3/accounts/update', { account_id: a.account_id, name }); toast('Renamed', 'good'); load(true); }
+    catch (ex) { a.name = old[0]; a.named = old[1]; render(); toast("Couldn't rename: " + ex.message, 'bad'); }
     return;
   }
   const rl = e.target.closest('[data-rename-laptop]');
   if (rl) {
     const d = dev(rl.dataset.renameLaptop);
-    const name = prompt('Name for this laptop (for example its owner):', d.name || d.label);   // the name itself, not "· COMPUTER"
-    if (!name || !name.trim()) return;
-    try { await post('/api/v3/laptops/update', { device_id: d.device_id, label: name.trim() }); await load(true); }
-    catch (ex) { alert("Couldn't rename: " + ex.message); }
+    const name = await askDialog({ title: 'Rename laptop', sub: 'Shown on every page; the name typed in its setup is replaced', label: 'Name',
+      value: d.name || d.label, hint: "Tip: use its owner's full name - it links the laptop to their sign-in" });   // the name itself, not "· COMPUTER"
+    if (!name) return;
+    const old = [d.name, d.label];
+    d.name = name; d.label = name; render();
+    try { await post('/api/v3/laptops/update', { device_id: d.device_id, label: name }); toast('Renamed', 'good'); load(true); }
+    catch (ex) { d.name = old[0]; d.label = old[1]; render(); toast("Couldn't rename: " + ex.message, 'bad'); }
   }
 });
 const ACTIONS = {
@@ -2514,7 +2617,7 @@ async function doAction(btn) {
   }
   btn.disabled = true;
   try { await ACTIONS[btn.dataset.act](btn.dataset.id); await load(true); }
-  catch (ex) { btn.disabled = false; alert("Couldn't do that: " + ex.message); }
+  catch (ex) { btn.disabled = false; toast("Couldn't do that: " + ex.message, 'bad'); }
 }
 // ------------------------------------------------------------------ theme
 function themeNow() { try { return localStorage.getItem('cum.theme') || 'system'; } catch (e) { return 'system'; } }
@@ -2549,14 +2652,14 @@ document.addEventListener('click', async e => {
   }
   if (e.target.closest('[data-budget-clear]')) {
     try { await post('/api/v3/settings/budget', { weekly: null, five_hour: null }); await load(true); }
-    catch (ex) { alert("Couldn't do that: " + ex.message); }
+    catch (ex) { toast("Couldn't do that: " + ex.message, 'bad'); }
     return;
   }
   const eo = e.target.closest('[data-end-others]');
   if (eo) {
     eo.disabled = true;
     try { const out = await post('/api/v3/admin/sessions/end-others', {}); eo.textContent = 'Signed out ' + out.ended + ' other device' + (out.ended === 1 ? '' : 's'); loadSessions(); }
-    catch (ex) { eo.disabled = false; alert("Couldn't do that: " + ex.message); }
+    catch (ex) { eo.disabled = false; toast("Couldn't do that: " + ex.message, 'bad'); }
   }
 });
 document.addEventListener('change', e => {
@@ -2607,7 +2710,7 @@ document.addEventListener('change', async e => {
   const t = e.target;
   if (t.dataset.notesHidden) {
     try { await post('/api/v3/laptops/update', { device_id: t.dataset.notesHidden, notes_hidden: t.checked }); await load(true); }
-    catch (ex) { alert("Couldn't save: " + ex.message); load(true); }
+    catch (ex) { toast("Couldn't save: " + ex.message, 'bad'); load(true); }
     return;
   }
 });
@@ -2651,10 +2754,10 @@ document.addEventListener('submit', async e => {
   e.preventDefault();
   const err = f.querySelector('[data-err]'), btn = f.querySelector('button');
   const v = f.elements.percent.value;
-  if (v === '' || isNaN(+v) || +v < 0 || +v > 100) { err.textContent = 'Type the % shown in /usage (0 to 100).'; return; }
+  if (v === '' || isNaN(+v) || +v < 0 || +v > 100) { err.textContent = 'Type the % Claude shows in Settings, Usage (0 to 100).'; return; }
   let resets = f.elements.resets_at ? f.elements.resets_at.value : '';
   if (f.elements.resets_local) {
-    if (!f.elements.resets_local.value) { err.textContent = 'Add when it resets (shown next to the % in /usage).'; return; }
+    if (!f.elements.resets_local.value) { err.textContent = 'Add when it resets (shown next to the % in Claude\'s Settings, Usage).'; return; }
     resets = new Date(f.elements.resets_local.value).toISOString();
   }
   btn.disabled = true; err.textContent = '';

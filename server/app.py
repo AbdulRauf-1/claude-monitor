@@ -779,7 +779,11 @@ class Handler(BaseHTTPRequestHandler):
                         conn.execute("UPDATE accounts SET weekly_reset=?, weekly_reset_by=? WHERE account_id=?",
                                      (db.iso(db.parse(p["weekly_reset"])) if p.get("weekly_reset") else None,
                                       self.user if p.get("weekly_reset") else None, aid))
-                store.invalidate()
+                if "name" in p and set(p) <= {"account_id", "name"}:
+                    # (v4.70) a rename changes no number: the cached numbers get the new name at once
+                    store.patch("account", aid, name=name, named=True)
+                else:
+                    store.invalidate()
                 return self._send(200, {"ok": True})
             if path == "/api/v3/laptops/update" and "notes_hidden" in p:
                 with conn:
@@ -787,7 +791,7 @@ class Handler(BaseHTTPRequestHandler):
                                        (1 if p.get("notes_hidden") else None, p.get("device_id")))
                 if not cur.rowcount:
                     return self._send(404, {"error": "unknown laptop"})
-                store.invalidate()
+                store.invalidate()                     # its Health notes come and go with it
                 return self._send(200, {"ok": True})
             if path == "/api/v3/laptops/update":
                 label = (p.get("label") or "").strip()[:80]
@@ -798,6 +802,8 @@ class Handler(BaseHTTPRequestHandler):
                     cur = conn.execute("UPDATE devices SET display_name=? WHERE device_id=?", (label, p.get("device_id")))
                 if not cur.rowcount:
                     return self._send(404, {"error": "unknown laptop"})
+                # a laptop's name also decides the other laptops' "· COMPUTER" names and Health notes: a full rebuild
+                # (the page shows the new name at once by itself, v4.70)
                 store.invalidate()
                 return self._send(200, {"ok": True})
             if path in ("/api/v3/laptops/remove", "/api/v3/accounts/remove"):

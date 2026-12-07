@@ -49,6 +49,25 @@ def invalidate():
         _cache["gen"] += 1
 
 
+def patch(kind, item_id, **fields):
+    """(v4.70) A rename shows at once: the cached numbers get the new name in place (no 17-20 s rebuild on the live data
+    before the page can show it), and a rebuild is started in the background for everything else that names it."""
+    with _lock:
+        v = _cache["value"]
+        if v is None:
+            return False
+        key, rows = ("account_id", v.get("accounts")) if kind == "account" else ("device_id", v.get("devices"))
+        hit = False
+        for r in rows or []:
+            if r.get(key) == item_id:
+                r.update(fields)
+                hit = True
+        _cache["gen"] += 1                     # a build already going started before the rename: its result is stale
+        if _cache["at"]:
+            _cache["at"] = min(_cache["at"], time.time() - CACHE_SECONDS + WARM_AHEAD)   # the builder rebuilds soon
+        return hit
+
+
 def needs_warming():
     """True when the background builder should rebuild now: someone looked
     recently and the numbers are about to run out (or were invalidated by a

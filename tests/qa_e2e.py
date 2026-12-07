@@ -1666,6 +1666,28 @@ def main():
              and sum(d.get("percent") or 0 for d in w73.get("devices") or []) <= (w73.get("account_now_at_least") or 0) + 0.5,
              (w73.get("window_start"), [d.get("percent") for d in w73.get("devices") or []], w73.get("account_now_at_least")))
 
+        # S74 (v4.70, the admin: "after naming, the name doesn't change, I have to refresh the page" / "while correcting the
+        # plan to MAX, I have to click 3-5 times") a rename is in the very next state - no rebuild (17-20 s on the live data)
+        # first - and a picked plan is in the reload after it
+        import time as _t74
+        srv.state()                                               # numbers built and cached
+        t74 = _t74.time()
+        c74 = srv.call("/api/v3/accounts/update", {"account_id": a73["id"], "name": "renamed74@example.com"})[0]
+        s74 = srv.state()
+        dt74 = _t74.time() - t74
+        n74 = next((a.get("name") for a in s74["accounts"] if a["account_id"] == a73["id"]), None)
+        step("S74 a rename is in the very next state, without waiting for a rebuild", c74 == 200 and n74 == "renamed74@example.com",
+             (c74, n74, round(dt74, 2)))
+        c74b = srv.call("/api/v3/accounts/update", {"account_id": a73["id"], "tier_override": "max5"})[0]
+        x74 = next((a for a in srv.state()["accounts"] if a["account_id"] == a73["id"]), {}) or {}
+        step("S74 a picked plan is in the next state (one click)", c74b == 200 and x74.get("tier_override") == "max5",
+             (c74b, x74.get("tier"), x74.get("tier_source"), x74.get("tier_override")))
+        srv.call("/api/v3/accounts/update", {"account_id": a73["id"], "tier_override": None})
+        d74 = l70.device_id(srv)
+        c74c = srv.call("/api/v3/laptops/update", {"device_id": d74, "label": "Renamed Laptop 74"})[0]
+        y74 = next((d for d in srv.state()["devices"] if d["device_id"] == d74), {}) or {}
+        step("S74 a laptop rename is in the very next state", c74c == 200 and y74.get("name") == "Renamed Laptop 74", (c74c, y74.get("name")))
+
         # S29 the new pages answer
         step("S29 Health page answers", page("/health")[0] == 200)
 

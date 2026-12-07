@@ -614,3 +614,31 @@ a.ntrow-acct:hover { background: var(--surface-2); }
 .ntstrip .ntblk:not(.gap) { z-index: 1; }
 .sw.nt-gap-sw { background: repeating-linear-gradient(135deg, var(--warn-line) 0 2px, transparent 2px 5px); }
 .ntrow.gap .chip { background: var(--warn-soft); color: var(--warn); }
+
+/* dialogs and toasts (v4.70, design A - the admin's pick): every edit in one centered dialog */
+.dlg-back { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: rgba(8, 12, 20, .5); }
+.dlg { width: min(440px, 100%); background: var(--surface); color: var(--text); border: 1px solid var(--line);
+  border-radius: var(--radius); box-shadow: var(--shadow-pop); padding: 20px 22px 18px; }
+.dlg h2 { margin: 0 0 4px; font-size: 17px; text-wrap: balance; }
+.dlg-sub { margin: 0 0 14px; font-size: 13.5px; color: var(--muted); }
+.dlg-field { display: grid; gap: 6px; font-size: 13px; color: var(--text-2); }
+.dlg-field input { width: 100%; height: 40px; border: 2px solid var(--line-strong); background: var(--surface); color: var(--text); }
+.dlg-field input:focus { border-color: var(--accent); outline: none; }
+.dlg-hint { margin: 8px 0 0; font-size: 12.5px; color: var(--muted); }
+.dlg-err { margin: 6px 0 0; font-size: 12.5px; color: var(--bad); }
+.dlg-err:empty { display: none; }
+.dlg-row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; flex-wrap: wrap; }
+.btn.danger-fill { background: var(--bad); border-color: var(--bad); color: var(--surface); font-weight: 600; }
+.toast { position: fixed; z-index: 1001; left: 50%; transform: translateX(-50%); bottom: max(20px, env(safe-area-inset-bottom));
+  max-width: calc(100% - 32px); background: var(--surface); color: var(--text); border: 1px solid var(--line-strong);
+  border-radius: 10px; box-shadow: var(--shadow-pop); padding: 10px 16px; font-size: 13.5px; }
+.toast.good { border-color: var(--good); }
+.toast.bad { border-color: var(--bad); color: var(--bad); }
+.toast.busy { border-color: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .dlg { animation: dlg-in .14s ease-out; }
+  @keyframes dlg-in { from { opacity: 0; transform: translateY(6px); } }
+}
+
