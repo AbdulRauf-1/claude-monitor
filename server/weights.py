@@ -28,6 +28,7 @@ Claude's next reading 72% -> 78%, average error 2.60 -> 2.42 points; indigo
 (Alan Opus 4.6 / Rafe Opus 5.5 / not tracked) 2.2 / 3.3 / 3.6% -> 3.9 / 3.3 / 1.9%.
 """
 import math
+import functools
 import re
 import threading
 import time
@@ -52,8 +53,10 @@ _lock = threading.Lock()
 _cache = {"at": 0.0, "value": None, "db": None}
 
 
+@functools.lru_cache(maxsize=8192)
 def version(model):
-    """A model id -> its version key ("opus-4-6", "fable-5-2", "mythos-5-2"),
+    """(v4.71: remembered per name - a build asked 638,000 times for a few dozen names)
+    A model id -> its version key ("opus-4-6", "fable-5-2", "mythos-5-2"),
     the family alone when the name has no version, "claude" for no name, or
     None for a model that isn't Claude. Any family and any version: new ones
     need no change here."""

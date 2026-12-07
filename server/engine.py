@@ -20,6 +20,8 @@ The model:
 """
 
 import bisect
+import operator
+import itertools
 import math
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
@@ -138,6 +140,9 @@ def tier_from_text(text):
 # usage lookups
 # --------------------------------------------------------------------------
 
+_first = operator.itemgetter(0)
+
+
 class Usage:
     """Cumulative usage per account and per (account, device), for fast sums."""
 
@@ -158,13 +163,8 @@ class Usage:
 
     @staticmethod
     def _cum(items):
-        items.sort(key=lambda x: x[0])
-        times, cum, acc = [], [], 0.0
-        for t, u in items:
-            acc += u
-            times.append(t)
-            cum.append(acc)
-        return times, cum
+        items.sort(key=_first)
+        return [t for t, _u in items], list(itertools.accumulate(u for _t, u in items))
 
     @staticmethod
     def _upto(series, t):
@@ -921,6 +921,7 @@ def compute(now, accounts, events, readings, budget_override=None, learn_events=
     """
     readings0 = list(readings)
     usage = Usage(events)
+    compute.usage = usage                  # (v4.71) store.build reuses it instead of building a second one
     learn = usage if learn_events is None else Usage(learn_events)
     sure = None if floor_events is None else Usage(floor_events)
     since = now - MEASUREMENT_AGE

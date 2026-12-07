@@ -343,6 +343,12 @@ def iso(dt: datetime) -> str:
 def parse(ts: str) -> datetime:
     if not ts:
         return None
+    if ts[-1] == "Z":
+        try:
+            # (v4.71) the usual form, directly: the same datetime as below, a few times faster
+            return datetime.fromisoformat(ts[:-1]).replace(tzinfo=timezone.utc)
+        except ValueError:
+            pass
     return datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone(timezone.utc)
 
 

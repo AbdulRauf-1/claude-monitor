@@ -9,6 +9,7 @@ several open tabs don't recompute the whole fleet every refresh.
 """
 
 import bisect
+import itertools
 import json
 import os
 import re
@@ -588,7 +589,7 @@ def build(conn, now):
                            for x in raw_readings if x["kind"] == "weekly" and x["percent_used"] is not None
                            and _parse(x["captured_at"])
                            and (x["account_id"], "weekly", _parse(x["captured_at"])) not in doubtful_keys]
-    usage = engine.Usage(events)
+    usage = getattr(engine.compute, "usage", None) or engine.Usage(events)   # (v4.71) the engine's own, from just now
     release = latest_release()
     week_ago = now - timedelta(days=7)
 
@@ -712,6 +713,13 @@ def build(conn, now):
         # scale the 5-hour limit like the weekly one (a Max 5x account measured
         # ~2x, not 5x, the Pro unit), so measured beats the multiple.
         evs = sorted((ts, u) for w in wins for ts, u, _d in w["events"])
+        # (v4.71) sums over a time span from running totals - the same sums, without walking every message each time
+        ev_t = [ts for ts, _u in evs]
+        ev_c = [0.0] + list(itertools.accumulate(u for _ts, u in evs))
+
+        def used_in(t0, t1):
+            """units of messages with t0 < ts <= t1"""
+            return ev_c[bisect.bisect_right(ev_t, t1)] - ev_c[bisect.bisect_right(ev_t, t0)]
         pts = sorted((_parse(x["captured_at"]), x["percent_used"], _parse(x["resets_at"])) for x in rd
                      if x["percent_used"] is not None and x["percent_used"] < engine.CAPPED)
         own = []
@@ -724,7 +732,7 @@ def build(conn, now):
                 continue
             if p1 - p0 < OWN5_MIN_RISE:                    # join readings until the rise is big enough
                 continue
-            used = sum(u for ts, u in evs if t0 < ts <= t1)
+            used = used_in(t0, t1)
             if used >= OWN5_MIN_USD:
                 own.append(100.0 * used / (p1 - p0))
                 own_from.setdefault(aid, []).append({"from": _iso(t0), "to": _iso(t1), "rise": p1 - p0,
@@ -743,8 +751,7 @@ def build(conn, now):
         # long, so its budget is at most what they used in the 5 hours before.
         capped_at = [_parse(x["captured_at"]) for x in rd if x["percent_used"] is not None
                      and x["percent_used"] >= engine.CAPPED]
-        bounds = [b for b in (sum(u for ts, u in evs if c - timedelta(hours=5) < ts <= c) for c in capped_at)
-                  if b >= OWN5_MIN_USD]
+        bounds = [b for b in (used_in(c - timedelta(hours=5), c) for c in capped_at) if b >= OWN5_MIN_USD]
         if own5 is None and bounds and t.source == "detected" and (budget is None or min(bounds) < budget):
             own5 = min(bounds)
         five_own[aid] = {"budget": own5, "limit_hits": len(bounds), "steps": own_from.get(aid, [])[-OWN5_STEPS:]}

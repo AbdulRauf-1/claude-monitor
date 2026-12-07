@@ -10,6 +10,7 @@ server runs on a free local port with a scratch database.
 Exit code 0 when every scenario passes.
 """
 
+import io
 import json
 import os
 import shutil
@@ -1687,6 +1688,39 @@ def main():
         c74c = srv.call("/api/v3/laptops/update", {"device_id": d74, "label": "Renamed Laptop 74"})[0]
         y74 = next((d for d in srv.state()["devices"] if d["device_id"] == d74), {}) or {}
         step("S74 a laptop rename is in the very next state", c74c == 200 and y74.get("name") == "Renamed Laptop 74", (c74c, y74.get("name")))
+
+        # S75 (v4.71, the admin 2026-12-07: a new account Alan signed in to) an account seen only through the desktop app: the laptop knows
+        # its id but not its email (only Claude's sign-in data holds it - never read) - it counts as Pro (assumed) and
+        # asks for a name; the admin's rename sticks while the laptop keeps reporting without an email; an email from
+        # Claude Code later wins
+        a75 = {"id": "75a75a75-0000-4000-8000-0000000000dd"}
+        def post75(body):
+            req = urllib.request.Request(srv.base + "/ingest/usage", data=json.dumps(body).encode(), method="POST",
+                                         headers={"Content-Type": "application/json", "X-Api-Key": TOKEN,
+                                                  "X-Device-Secret": "s75-" + "k" * 40})
+            try:
+                return urllib.request.urlopen(req, timeout=30).status
+            except urllib.error.HTTPError as exc:
+                return exc.code
+        ev75 = lambda tag: [{"msg_id": "s75-%s-%d" % (tag, m), "ts": iso(datetime.now(timezone.utc) - timedelta(minutes=m)), "model": "claude-opus-5-5",
+                             "input_tokens": 5, "output_tokens": 20, "usd": 0.1, "weighted": 0.1, "account_id": a75["id"],
+                             "entrypoint": "claude-desktop", "acct_src": "session"} for m in (30, 20)]
+        c75 = [post75({"device_id": "s75-laptop-0000dddd", "label": "Desktop Only 75", "account": a75, "events": ev75("a")})]
+        x75 = next((a for a in srv.state()["accounts"] if a["account_id"] == a75["id"]), {}) or {}
+        step("S75 an account known only by its id (desktop app): named by its id, counts as Pro (assumed)",
+             c75 == [200] and not x75.get("named") and (x75.get("tier"), x75.get("tier_source")) == ("pro", "assumed"),
+             (c75, x75.get("name"), x75.get("named"), x75.get("tier"), x75.get("tier_source")))
+        c75.append(srv.call("/api/v3/accounts/update", {"account_id": a75["id"], "name": "desk75@example.com"})[0])
+        c75.append(post75({"device_id": "s75-laptop-0000dddd", "label": "Desktop Only 75", "account": a75, "events": ev75("b")}))
+        y75 = next((a for a in srv.state()["accounts"] if a["account_id"] == a75["id"]), {}) or {}
+        step("S75 the admin's name sticks while the laptop keeps reporting without an email",
+             c75[1:] == [200, 200] and y75.get("name") == "desk75@example.com" and y75.get("named"), (c75, y75.get("name")))
+        c75.append(post75({"device_id": "s75-laptop-0000dddd", "label": "Desktop Only 75", "events": [],
+                           "account": dict(a75, email="real75@example.com", plan="default_claude_max_5x")}))
+        z75 = next((a for a in srv.state()["accounts"] if a["account_id"] == a75["id"]), {}) or {}
+        step("S75 an email and plan from Claude Code later win (the assumed plan goes away)",
+             c75[-1] == 200 and z75.get("name") == "real75@example.com" and (z75.get("tier"), z75.get("tier_source")) == ("max5", "reported"),
+             (c75[-1], z75.get("name"), z75.get("tier"), z75.get("tier_source")))
 
         # S29 the new pages answer
         step("S29 Health page answers", page("/health")[0] == 200)
