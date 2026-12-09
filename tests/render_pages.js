@@ -541,12 +541,15 @@ ok(!(html['Overview'] || '').includes('class="card health') && (!state.health ||
       Object.assign(a.weekly, { reported: null, reported_at: null, tracked_percent: 12, over_limit: false, near_limit: false,
         window_known: true, window_start: new Date(n - 26 * H).toISOString(), resets_at: new Date(n + 142 * H).toISOString(),
         last_week: { percent: 90, at: new Date(n - 27 * H).toISOString() } });
-      Object.assign(d, { account_now: a.account_id, label: 'Sara Malik', desktop: { app: true, file: true, latest: new Date(n - 8 * 24 * H).toISOString() } });
+      for (const o of S.data.devices) if (o !== d) o.account_now = 'someone-else';      // (real data has others in use)
+      Object.assign(d, { account_now: a.account_id, label: 'Sara Malik', last_message: new Date(n - 30 * 60e3).toISOString(),
+        desktop: { app: true, file: true, latest: new Date(n - 8 * 24 * H).toISOString() } });
     })()`, ctx);
     const card = vm.runInContext('acctCard(S.data.accounts[0], S.data.devices)', ctx);
     ok(!card.includes('new week · from every message') && /estimated · (reset .* ago, no reading since|no reading this week)/.test(card),
        'No reading this week: the card says since when (like "exact X% N ago" on the others)');
-    ok(card.includes('open the Claude icon next to the clock on Sara Malik'), 'No reading this week: the card names the laptop whose Claude icon brings a reading');
+    ok(card.includes('on Sara Malik: open the Claude icon next to the clock, restart the Claude app, or wake the laptop'),
+       'No reading this week: the card names the laptop in use and every way to get a reading (v4.72)');
     displayRules('No reading this week (account card)', card, {});
     // 2026-12-02: no reading from Claude this week -> a range, "9.6–12%", the bar hatched between, outside use named
     vm.runInContext(`(() => { const w = S.data.accounts[0].weekly; w.range_low = 9.6;
@@ -614,6 +617,50 @@ ok(!(html['Overview'] || '').includes('class="card health') && (!state.health ||
     ok(zcard.includes('no monitored use · no reading from Claude') && !zcard.includes('nobody used it'), 'No monitored use: the card says "no monitored use", never "nobody used it"');
     ok(zcard.includes('Laptops not reporting now: Dawson Alan ('), 'No monitored use: the card lists the laptops that are not reporting (one may use it)');
     ok(!bad(zcard), 'No monitored use (account card): renders cleanly');
+  }
+}
+// 2026-12-09 (v4.72): the reading note only while the account is in use; data freshness; catching-up laptops; the
+// account's open 5-hour window on the page of a laptop that hasn't used it yet
+{
+  vm.runInContext('S.data = JSON.parse(JSON.stringify(__state)); S.pages = {}; S.open = new Set()', Object.assign(ctx, { __state: state }));
+  if (vm.runInContext('!!(S.data.accounts[0] && S.data.devices[0])', ctx)) {
+    vm.runInContext(`(() => {
+      const a = S.data.accounts[0], d = S.data.devices[0], n = Date.now(), H = 36e5;
+      for (const o of S.data.devices) if (o !== d) o.account_now = 'someone-else';
+      a.weekly.devices = [{ device_id: d.device_id, percent: 5, units: 10 }];
+      Object.assign(a.weekly, { reported: 40, reported_at: new Date(n - 20 * H).toISOString(), over_limit: false, near_limit: false, range_low: null });
+      Object.assign(d, { label: 'Kiran Shah', name: 'Kiran Shah', twin: false, account_now: a.account_id, status: 'reporting',
+        last_seen: new Date(n - 2 * 60e3).toISOString(), last_message: new Date(n - 10 * 60e3).toISOString() });
+    })()`, ctx);
+    const c1 = vm.runInContext('acctCard(S.data.accounts[0], S.data.devices)', ctx);
+    ok(c1.includes('last reading is') && c1.includes('on Kiran Shah: open the Claude icon'), 'Reading note: an old reading while the account is in use names the laptop and the ways');
+    ok(c1.includes('Data up to') && !c1.includes('reporting now'), 'Freshness: the card says how fresh its data is');
+    vm.runInContext("S.data.devices[0].last_message = new Date(Date.now() - 5 * 36e5).toISOString()", ctx);
+    ok(!vm.runInContext('acctCard(S.data.accounts[0], S.data.devices)', ctx).includes('open the Claude icon'), 'Reading note: nobody using the account now - no note');
+    vm.runInContext("S.data.accounts[0].weekly.reported_at = new Date(Date.now() - 2 * 36e5).toISOString(); S.data.devices[0].last_message = new Date().toISOString()", ctx);
+    ok(!vm.runInContext('acctCard(S.data.accounts[0], S.data.devices)', ctx).includes('open the Claude icon'), 'Reading note: a recent reading - no note');
+    vm.runInContext(`(() => { const d = S.data.devices[0], n = Date.now();
+      d.last_seen = new Date(n - 3 * 36e5).toISOString();
+      d.catching_up = { delivered_at: new Date(n - 60e3).toISOString(), newest_message: new Date(n - 4 * 36e5).toISOString() }; })()`, ctx);
+    const c2 = vm.runInContext('acctCard(S.data.accounts[0], S.data.devices)', ctx);
+    ok(c2.includes('reporting now') && c2.includes('Kiran Shah catching up - the figure may still rise'), 'Freshness: late data and a laptop catching up are named on the card');
+    ok(vm.runInContext('catchChip(S.data.devices[0])', ctx).includes('catching up'), 'Catching up: a chip for the laptop lists and page');
+    vm.runInContext(`(() => { const a = S.data.accounts[0], d = S.data.devices[0], n = Date.now();
+      a.five_no_limit = false;
+      a.five_now = { start: new Date(n - 36e5).toISOString(), end: new Date(n + 4 * 36e5).toISOString(), account_now: 30, reported: 30, account_reported: 30,
+                     account_exact: true, exact: true, devices: {}, beyond: {} };
+      d.five_hour = []; })()`, ctx);
+    const fc = vm.runInContext('fiveCard(S.data.devices[0])', ctx);
+    ok(fc.includes('started') && fc.includes('by other laptops') && fc.includes('no message in this window yet') && !fc.includes('No 5-hour window is open'),
+       "5-hour: a laptop's page shows its account's open window even before the laptop uses it");
+    ok(!bad(c1) && !bad(c2) && !bad(fc), 'v4.72 pieces render cleanly');
+    // the margin of an estimate: 1 + 0.2 x the points estimated since Claude's reading (back-tested, 81%)
+    vm.runInContext(`(() => { const w = S.data.accounts[0].weekly; Object.assign(w, { reported: 40, reported_at: new Date(Date.now() - 5 * 36e5).toISOString(),
+      account_now_at_least: 55, over_limit: false, near_limit: false, range_low: null }); })()`, ctx);
+    ok(vm.runInContext('marginOf(S.data.accounts[0].weekly)', ctx) === 4 && vm.runInContext('shortNote(S.data.accounts[0].weekly)', ctx).endsWith('· ±4'),
+       'Margin: 15 points estimated since the reading -> ±4 on the card');
+    vm.runInContext("S.data.accounts[0].weekly.account_now_at_least = 40", ctx);
+    ok(vm.runInContext('marginOf(S.data.accounts[0].weekly)', ctx) === null, 'Margin: a reading that is still current is exact - no margin');
   }
 }
 // 2026-11-25: two laptops with the same name - told apart by the computer; the unused one says since when

@@ -163,6 +163,16 @@ const resetTip = n => n.range ? ` title="${esc(`Not seen to the hour yet: betwee
 const lastWeekText = n => n && n.last !== null ? (n.last >= 99.5 ? 'last week reached its limit' : 'last week ended at ' + pct(n.last)) : '';
 const newWeekChip = w => { const n = newWeek(w); return n ? `<span class="chip accent"${resetTip(n)}>New week · reset ${esc(resetAgo(n))}</span>` : ''; };
 const newWeekLine = w => { const n = newWeek(w); return n ? ['New week · reset ' + resetAgo(n), lastWeekText(n)].filter(Boolean).join(' · ') : ''; };
+// (v4.72, the admin: "we don't know even if the data shown is correct") how far an estimate may be from Claude's next
+// reading: back-tested on 68 live moments where Claude gave a new weekly reading (21 days, 2026-12-09) - the miss grew
+// with the points estimated since the last reading; 1 + 0.2 x those points held for 55 of 68 (81%)
+const MARGIN_K = 0.2;
+function marginOf(w) {
+  const g = grown(w);
+  if (g === null || w.reported === null || w.reported === undefined) return null;
+  return Math.max(1, Math.round(1 + MARGIN_K * Math.max(g - w.reported, 0)));
+}
+const MARGIN_TIP = m => `usually within ${m} point${m === 1 ? '' : 's'} of Claude's next reading (back-tested: 4 of 5 readings fell within)`;
 function acctFigure(w) {
   if (!w) return { text: '—', note: '', value: null };
   if (w.over_limit) return { text: '100%', note: 'limit reached', value: Math.max(w.account_now_at_least || 100, 100) };
@@ -173,7 +183,7 @@ function acctFigure(w) {
   const g = grown(w);
   const src = 'exact ' + pct(w.reported) + ' ' + ago(w.reported_at) + (w.reported_source === 'desktop' ? ' (desktop app)' : '');
   if (w.near_limit) return { text: '≈ 99%', note: 'near the limit, estimated from every message · ' + src, value: 99 };
-  if (g !== null) return { text: '≈ ' + pct(g), note: 'estimated from every message · ' + src, value: g };
+  if (g !== null) return { text: '≈ ' + pct(g), note: 'estimated from every message · ' + src + ' · ' + MARGIN_TIP(marginOf(w)), value: g, margin: marginOf(w) };
   if (w.reported !== null && w.reported !== undefined) return { text: pct(w.reported), exact: true,
     note: (w.reported_source === 'desktop' ? 'exact, desktop app ' : 'exact, Claude\'s reading ') + ago(w.reported_at), value: w.reported };
   if (hasRange(w) && w.tracked_percent > 0)
@@ -189,7 +199,7 @@ function shortNote(w) {
   if (!w) return '';
   if (w.over_limit) return 'limit reached';
   if (w.near_limit) return 'near the limit · exact ' + pct(w.reported) + ' ' + ago(w.reported_at);
-  if (grown(w) !== null) return 'exact ' + pct(w.reported) + ' ' + ago(w.reported_at);
+  if (grown(w) !== null) return 'exact ' + pct(w.reported) + ' ' + ago(w.reported_at) + ' · ±' + marginOf(w);
   if (w.reported !== null && w.reported !== undefined) return 'exact · ' + ago(w.reported_at);
   // (2026-12-01) say since when there is no reading from Claude, like the others say when theirs was
   if (w.tracked_percent > 0) return newWeek(w) ? 'estimated · reset ' + resetAgo(newWeek(w)) + ', no reading since' : 'estimated · no reading this week';
@@ -521,7 +531,7 @@ function fiveCard(d, opts = {}) {
       <div><span class="k">Whole account</span><span class="v">${fiveAcct(w)}</span><span class="sub">${fiveSrc(w)}</span></div>
       <div><span class="k">Resets in</span><span class="v"${fiveSpan(w)}>${esc(until(w.end))}</span><span class="sub">started ${esc(ago(w.start))}${w.exact ? '' : ' (about)'}</span></div>
       <div><span class="k">Account</span><span class="v" style="font-size:15px;overflow-wrap:anywhere">${esc(name(w.account_id))}</span></div></div>`).join('')
-    : '<p class="small">No 5-hour window is open right now: the next message starts a new one.</p>';
+    : openElsewhere(d, opts) || '<p class="small">No 5-hour window is open right now: the next message starts a new one.</p>';
   const rows = past.map(w => `<tr><td${fiveSpan(w)}>${esc(ago(w.end))}</td><td>${esc(name(w.account_id))}</td>
       <td class="r"><b>${fivePct(w)}</b></td><td class="r">${fiveAcct(w)}</td></tr>`).join('');
   const est = ws.some(w => w.estimate);
@@ -529,6 +539,19 @@ function fiveCard(d, opts = {}) {
     ${rows ? `<h3>Earlier windows (last 7 days)</h3><div class="tablewrap"><table><thead><tr><th>Ended</th><th>Account</th><th class="r">This laptop</th><th class="r">Whole account</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
     ${est ? '<p class="small"><b>~ = estimate:</b> no 5-hour % from Claude yet, so the 5-hour limit is estimated from the weekly one. Type a 5-hour % once on the account page to make it exact.</p>' : ''}
     <p class="small">A 5-hour window opens with the first message on the account (from anyone) and resets 5 hours later. When Claude gives the reset time, that one is used; otherwise it starts at the first message the monitor saw (about).</p></div>`;
+}
+// (v4.72) the account this laptop is signed in to has a 5-hour window open that other laptops started: shown here too
+// (it showed only "no window open" and the previous window, while the account's own figure showed the open one)
+function openElsewhere(d, opts) {
+  if (!d || !d.account_now || (opts && opts.names)) return '';
+  const a = acct(d.account_now);
+  const f = a && !a.five_no_limit ? a.five_now : null;
+  if (!f) return '';
+  return `<div class="five-now">
+      <div><span class="k">This laptop</span><span class="v">0%</span><span class="sub">no message in this window yet</span></div>
+      <div><span class="k">Whole account</span><span class="v">${fiveAcct(f)}</span><span class="sub">${fiveSrc(f)}</span></div>
+      <div><span class="k">Resets in</span><span class="v"${fiveSpan(f)}>${esc(until(f.end))}</span><span class="sub">started ${esc(ago(f.start))} by other laptops${f.exact ? '' : ' (about)'}</span></div>
+      <div><span class="k">Account</span><span class="v" style="font-size:15px;overflow-wrap:anywhere">${esc(a.name)}</span></div></div>`;
 }
 // the account's own 5-hour window now (Overview, account page)
 function fiveAcctCell(a) {
@@ -724,6 +747,7 @@ function acctCard(a, devs, off) {
     ${resetUsedLine(w)}
     ${f.range ? `<div class="ameta range-line"><span class="muted" title="${esc(f.note)}">${esc(RANGE_LINE)}</span></div>` : ''}
     ${noReadingHint(a, devs)}
+    ${freshLine(a, devs)}
     ${silentHint(a, devs, rows.some(r => r.pct !== null && r.pct !== undefined))}
     ${fableChip(a)}
     ${accBar(a)}
@@ -759,16 +783,44 @@ function silentHint(a, devs, used) {
   if (used || !all.length) return '';
   return `<div class="ameta"><span class="muted" title="${esc(tip)}">Laptops not reporting now: ${esc(all.slice(0, 3).map(silentName).join(', '))}${all.length > 3 ? ' +' + (all.length - 3) : ''} - if one of them uses this account, it shows once it reports</span></div>`;
 }
+// (v4.72, the admin: "many laptops will not open this ... there should be multiple ways") Claude's exact % reaches a
+// laptop only through the Claude desktop app's own check: every 15 min for a day after its icon next to the clock was
+// opened, otherwise only when the app starts, wakes or switches account (live: 0-5 readings a laptop a day). So the
+// note shows only while someone is using the account (a message in the last NOTE_ACTIVE_H) and Claude's reading is
+// missing this week or older than NOTE_OLD_H, names the laptops in use and every way that makes the app read it.
+const NOTE_OLD_H = 12, NOTE_ACTIVE_H = 2;
+const READING_WAYS_TIP = "The Claude desktop app reads the account's % by itself every 15 minutes for a day after its icon next to the clock was opened, and also whenever it starts, wakes or switches account. The monitor never reads Claude's sign-in data, so these are the ways to get Claude's own %. Between readings the figure is estimated from every message";
 function noReadingHint(a, devs) {
   const w = a.weekly || {};
-  if (w.reported !== null && w.reported !== undefined || !(w.tracked_percent > 0)) return '';
-  const now = devs.filter(d => d.account_now === a.account_id && d.desktop && d.desktop.app && d.desktop.file);
-  const stale = now.filter(d => !d.desktop.latest || Date.now() - Date.parse(d.desktop.latest) > 2 * 3600e3);
-  const names = (stale.length ? stale : now).map(d => devName(d.device_id)).slice(0, 2);
-  const txt = names.length ? `To get Claude's exact %, open the Claude icon next to the clock on ${names.join(' or ')}`
-    : "Claude's exact % arrives when a laptop signed in to it opens the Claude desktop app";
-  return `<div class="ameta"><span class="muted" title="The desktop app checks the account's % by itself only for a day after its icon next to the clock was opened">${esc(txt)}</span></div>`;
+  if (w.over_limit) return '';
+  const none = w.reported === null || w.reported === undefined;
+  const age = none || !w.reported_at ? null : Date.now() - Date.parse(w.reported_at);
+  if (!none && age < NOTE_OLD_H * 3600e3) return '';
+  if (none && !(w.tracked_percent > 0)) return '';
+  const active = devs.filter(d => d.account_now === a.account_id && d.last_message && Date.now() - Date.parse(d.last_message) < NOTE_ACTIVE_H * 3600e3);
+  if (!active.length) return '';
+  const names = active.map(d => devName(d.device_id)).slice(0, 2).join(' or ');
+  const why = none ? 'No reading from Claude this week' : `Claude's last reading is ${spanText(age)} old`;
+  return `<div class="ameta reading-note"><span class="muted" title="${esc(READING_WAYS_TIP)}">${esc(`${why}. For its exact %, on ${names}: open the Claude icon next to the clock, restart the Claude app, or wake the laptop`)}</span></div>`;
 }
+// (v4.72) how fresh an account's data is: the newest report of the laptops on it (signed in now or used it this week),
+// and laptops catching up (sending use from earlier) - so a late laptop is visible instead of silently lowering a figure
+function freshLine(a, devs) {
+  const ids = new Set(((a.weekly || {}).devices || []).map(x => x.device_id));
+  const mine = devs.filter(d => d.account_now === a.account_id || ids.has(d.device_id));
+  if (!mine.length) return '';
+  const newest = Math.max(...mine.map(d => d.last_seen ? Date.parse(d.last_seen) : 0));
+  const catching = mine.filter(d => d.catching_up);
+  const parts = [];
+  if (newest) {
+    const late = Date.now() - newest > 3600e3;
+    parts.push(`<span${late ? ' class="stale-line"' : ''} title="${esc('The newest report of the laptops on this account: ' + when(new Date(newest).toISOString()))}">Data up to ${esc(ago(new Date(newest).toISOString()))}${late ? ' - its laptops aren\'t reporting now' : ''}</span>`);
+  }
+  if (catching.length)
+    parts.push(`<span class="stale-line" title="It was off or offline and is sending the use it had meanwhile">${esc(catching.map(d => devName(d.device_id)).slice(0, 2).join(', '))} catching up - the figure may still rise</span>`);
+  return parts.length ? `<div class="ameta fresh-line">${parts.join('')}</div>` : '';
+}
+const catchChip = d => d && d.catching_up ? ` <span class="chip warn" title="${esc('Sending use from earlier (it was off or offline) - newest message ' + when(d.catching_up.newest_message))}">catching up</span>` : '';
 
 function pageMyUsage() {
   const devs = S.data.devices || [];
@@ -1028,7 +1080,7 @@ function pageAccount(id) {
     ['Not tracked', pct(w.not_tracked_percent)],
     ['Left', '0%'],
   ] : [
-    ['Whole account', fig.text],
+    ['Whole account', fig.text + (fig.margin ? `<small class="muted" title="${esc(MARGIN_TIP(fig.margin))}"> ±${fig.margin}</small>` : '')],
     ['Laptops with the monitor', hasRange(w) ? pctRange(w.range_low, w.tracked_percent) : pct(w.tracked_percent)],
     ['Not tracked', pct(w.not_tracked_percent)],
     ['Left', w.reported !== null && w.reported !== undefined ? (g !== null || w.near_limit ? '≈ ' : '') + pct(Math.max(100 - (acctNow || 0), 0)) : '—'],
@@ -1112,7 +1164,7 @@ function pageLaptops() {
     const find = [d.label, ...ids.map(aid => (acct(aid) || {}).name || aid)].join(' ').toLowerCase();
     return `<tr class="click" data-href="/laptops/${encodeURIComponent(d.device_id)}" data-find="${esc(find)}"${lapShown(d, find) && lapOnPage(d) ? '' : ' hidden'}>
       <td><i class="sw" style="background:${colorOf(d.device_id)}"></i> <a href="/laptops/${encodeURIComponent(d.device_id)}" data-link>${esc(d.label)}</a><span class="sub">${esc(d.platform || '')}</span></td>
-      <td data-label="Status"><span class="dot ${st[0]}"></span> ${esc(st[1])}<span class="sub">${esc(ago(d.last_seen))}</span></td>
+      <td data-label="Status"><span class="dot ${st[0]}"></span> ${esc(st[1])}${catchChip(d)}<span class="sub">${esc(ago(d.last_seen))}</span></td>
       <td class="wide" style="white-space:normal;min-width:180px" data-label="Accounts this week">${used || '<span class="muted">no usage this week</span>'}</td>
       <td style="white-space:normal" data-label="Claude in">${appsText(d)}</td>
       <td data-label="5-hour now">${fiveCell(d)}</td>
@@ -1214,7 +1266,7 @@ function pageLaptop(id) {
   const capture = { captured: 'Limits are read automatically (terminal Claude Code).', no_limits: 'Claude Code runs here but sends no plan limits (not Pro/Max?).',
                     not_captured: 'Claude\'s % isn\'t read here: it comes from the Claude desktop app on a laptop signed in to the account.' }[d.limit_capture];
   return `<div class="crumb"><a href="/laptops" data-link>Laptops</a> ›</div>` +
-    head(d.label, `<span class="row" style="gap:6px"><span class="dot ${st[0]}"></span>${esc(st[1])} · ${esc(ago(d.last_seen))}</span>${rename}`) +
+    head(d.label, `<span class="row" style="gap:6px"><span class="dot ${st[0]}"></span>${esc(st[1])} · ${esc(ago(d.last_seen))}${catchChip(d)}</span>${rename}`) +
     `<div class="card"><h2>This week</h2>${rows ? `<div class="tablewrap"><table><thead><tr><th>Account</th><th class="r">Week</th><th class="r">5-hour</th><th class="r">Share of account</th><th class="r">Beyond limit</th><th class="r">API-equiv. ($)</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="small">No usage this week.</p>'}</div>` +
     myDays(d) +
     timelineCard(d) +
@@ -1266,7 +1318,7 @@ function pageSetup() {
     const ag = d.agent.needs_reinstall ? '<span class="chip warn">reinstall once</span>'
       : d.agent.update_available ? `<span class="chip accent">${esc(d.agent.version)} → ${esc(rel.version)}</span>` : `<span class="chip good">${esc(d.agent.version)} · up to date</span>`;
     return `<tr class="click" data-href="/laptops/${encodeURIComponent(d.device_id)}"${onPage('setup', i, devs.length) ? '' : ' hidden'}><td><a href="/laptops/${encodeURIComponent(d.device_id)}" data-link>${esc(d.label)}</a><span class="sub">${esc(d.platform || '')}</span></td>
-      <td data-label="Status"><span class="dot ${st[0]}"></span> ${esc(st[1])}<span class="sub">${esc(ago(d.last_seen))}</span></td><td data-label="Agent">${ag}</td></tr>`;
+      <td data-label="Status"><span class="dot ${st[0]}"></span> ${esc(st[1])}${catchChip(d)}<span class="sub">${esc(ago(d.last_seen))}</span></td><td data-label="Agent">${ag}</td></tr>`;
   }).join('');
   const list = (title, arr, extra) => arr.length ? `<h3>${title}</h3><ul class="small" style="padding-left:18px">${arr.map(d => `<li><a href="/laptops/${encodeURIComponent(d.device_id)}" data-link>${esc(d.label)}</a>${extra(d)}</li>`).join('')}</ul>` : '';
   const step = (n, title, note) => `<li><span class="n">${n}</span><div><b>${title}</b><span>${note}</span></div></li>`;

@@ -42,6 +42,8 @@ INSTALL_MARGIN = timedelta(hours=1)
 # budget only this long before the install (2026-11-06)
 SESSION_MARGIN = timedelta(hours=24)
 LATE = timedelta(hours=1)
+CATCHUP_RECENT = timedelta(minutes=30)     # (v4.72) a delivery this recent ...
+CATCHUP_OLD = timedelta(hours=1)           # ... of messages this much older than it = catching up
 
 
 def invalidate():
@@ -191,6 +193,18 @@ def load(conn):
     for r in conn.execute("SELECT device_id, MAX(ts) AS ts FROM usage_events GROUP BY device_id"):
         if r["device_id"] in devices:
             devices[r["device_id"]]["last_message"] = r["ts"]
+    # (v4.72, the admin: "sometimes it takes too long, and we don't know even if the data shown is correct") a laptop
+    # CATCHING UP: in the last CATCHUP_RECENT it delivered messages, but the newest message it has is more than
+    # CATCHUP_OLD older than that delivery - it is sending use from earlier (it was off or offline); its figures may
+    # still rise. Live 2026-12-09: Farley's agent sent nothing for 5 h one morning and then caught up.
+    _now = datetime.now(timezone.utc)
+    for r in conn.execute("SELECT device_id, MAX(at) AS at FROM ingest_log WHERE events_new > 0 AND at >= ? GROUP BY device_id",
+                          (db.iso(_now - CATCHUP_RECENT),)):
+        d_ = devices.get(r["device_id"])
+        last = _parse(d_.get("last_message")) if d_ else None
+        at = _parse(r["at"])
+        if d_ is not None and last and at and at - last > CATCHUP_OLD:
+            d_["catching_up"] = {"delivered_at": r["at"], "newest_message": d_.get("last_message")}
     # which Claude program each laptop uses (agent 3.3.1+ sends it per message)
     for r in conn.execute("SELECT device_id, entrypoint, COUNT(*) AS n, MAX(ts) AS last FROM usage_events "
                           "WHERE entrypoint IS NOT NULL AND ts >= ? GROUP BY device_id, entrypoint",
@@ -946,6 +960,7 @@ def build(conn, now):
             "link_off": bool(d.get("link_off")),
             "notes_hidden": bool(d.get("notes_hidden")),
             "last_sample": d.get("last_sample"), "last_message": d.get("last_message"),
+            "catching_up": d.get("catching_up"),
             "apps": sorted(d.get("apps") or [], key=lambda x: -x["messages"]),
             "desktop": _json(d.get("desktop_diag")),
             "link": ({"token": links[did]["token"], "created_at": links[did]["created_at"],
